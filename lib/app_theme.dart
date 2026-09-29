@@ -131,8 +131,8 @@ class AuroraScaffold extends StatelessWidget {
   static Widget _glow(Color c, double a) {
     return IgnorePointer(
       child: Container(
-        width: 340,
-        height: 340,
+        width: 460,
+        height: 460,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           gradient: RadialGradient(
@@ -149,8 +149,8 @@ class AuroraScaffold extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         const ColoredBox(color: FTColors.bg),
-        Positioned(top: -140, right: -120, child: _glow(FTColors.indigo, 0.32)),
-        Positioned(bottom: -160, left: -140, child: _glow(FTColors.violet, 0.16)),
+        Positioned(top: -170, right: -150, child: _glow(FTColors.indigo, 0.40)),
+        Positioned(bottom: -200, left: -170, child: _glow(FTColors.violet, 0.16)),
         Scaffold(
           backgroundColor: Colors.transparent,
           appBar: appBar,

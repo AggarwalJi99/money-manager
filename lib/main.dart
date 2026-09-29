@@ -39,6 +39,39 @@ String getBillStatus(Bill bill) {
   return 'Upcoming';
 }
 
+Color billStatusColor(Bill bill) {
+  switch (getBillStatus(bill)) {
+    case 'Paid':
+      return FTColors.income;
+    case 'Overdue':
+      return FTColors.expense;
+    case 'Due Today':
+      return FTColors.warn;
+    default:
+      return FTColors.info;
+  }
+}
+
+Widget billStatusPill(Bill bill) {
+  final color = billStatusColor(bill);
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.14),
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: color.withValues(alpha: 0.30)),
+    ),
+    child: Text(
+      getBillStatus(bill),
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w600,
+        color: color,
+      ),
+    ),
+  );
+}
+
 class Bill {
   final String name;
   final double amount;
@@ -104,6 +137,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   String searchQuery = '';
   String transactionFilter = 'All';
+  bool hideBalance = false;
 
   List<Transaction> get filteredTransactions {
     return transactions.where((transaction) {
@@ -289,6 +323,39 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Widget _statPill(String label, double amount, Color color, IconData icon) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 16, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: TextStyle(fontSize: 11, color: color)),
+                Text(
+                  hideBalance ? '₹ ••••' : '₹${amount.toStringAsFixed(2)}',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return AuroraScaffold(
@@ -305,23 +372,64 @@ class _HomeScreenState extends State<HomeScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             GlassCard(
+              padding: const EdgeInsets.all(22),
+              borderRadius: BorderRadius.circular(28),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Net Balance',
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: Colors.white.withValues(alpha: 0.65),
-                    ),
+                  Row(
+                    children: [
+                      Text(
+                        'Net Balance',
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: Colors.white.withValues(alpha: 0.65),
+                        ),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () =>
+                            setState(() => hideBalance = !hideBalance),
+                        icon: Icon(
+                          hideBalance
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
+                          size: 20,
+                          color: Colors.white70,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 4),
                   Text(
-                    '₹${balance.toStringAsFixed(2)}',
+                    hideBalance ? '₹ ••••' : '₹${balance.toStringAsFixed(2)}',
                     style: const TextStyle(
-                      fontSize: 38,
+                      fontSize: 40,
                       fontWeight: FontWeight.bold,
                     ),
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _statPill(
+                          'Income',
+                          monthlyIncome,
+                          FTColors.income,
+                          Icons.arrow_downward,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _statPill(
+                          'Spent',
+                          monthlyExpenses,
+                          FTColors.expense,
+                          Icons.arrow_upward,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -331,18 +439,26 @@ class _HomeScreenState extends State<HomeScreen> {
             GlassCard(
               child: Row(
                 children: [
-                  Icon(Icons.notifications_none, size: 30),
-                  SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'Upcoming Bills',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.bold,
-                          ),
+                        Row(
+                          children: [
+                            const Text(
+                              'Bills to watch',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const Spacer(),
+                            Icon(
+                              Icons.notifications_none,
+                              size: 20,
+                              color: Colors.white.withValues(alpha: 0.7),
+                            ),
+                          ],
                         ),
                         SizedBox(height: 5),
                         if (bills.isEmpty)
@@ -351,9 +467,9 @@ class _HomeScreenState extends State<HomeScreen> {
     style: TextStyle(color: Colors.white60),
   )
 else
-  ...bills
-      .where((bill) => !bill.isPaid)
-      .take(3)
+  ...(bills.where((bill) => !bill.isPaid).toList()
+            ..sort((a, b) => a.dueDate.compareTo(b.dueDate)))
+          .take(3)
       .map(
         (bill) => ListTile(
           contentPadding: EdgeInsets.zero,
@@ -384,28 +500,15 @@ else
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${bill.vendor} • Due ${bill.dueDate.day}/${bill.dueDate.month}/${bill.dueDate.year}',
+                  '${bill.vendor.isEmpty ? '' : '${bill.vendor} • '}Due ${bill.dueDate.day}/${bill.dueDate.month}/${bill.dueDate.year}',
                 ),
                 const SizedBox(height: 4),
-                Text(
-                  getBillStatus(bill),
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12,
-                    color: bill.isPaid
-                        ? Colors.green
-                        : getBillStatus(bill) == 'Overdue'
-                            ? Colors.red
-                            : getBillStatus(bill) == 'Due Today'
-                                ? Colors.orange
-                                : Colors.blue,
-                  ),
-                ),
+                billStatusPill(bill),
               ],
             ),
           trailing: Text(
             '₹${bill.amount.toStringAsFixed(0)}',
-            style: const TextStyle(fontWeight: FontWeight.bold),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
           ),
         ),
       ),
