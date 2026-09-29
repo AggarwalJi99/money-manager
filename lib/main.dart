@@ -1,3 +1,4 @@
+import 'app_theme.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -19,11 +20,9 @@ class FinTrackApp extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'FinTrack',
-      theme: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF101114),
-      ),
+      theme: FinTrackTheme.light(),
+      darkTheme: FinTrackTheme.dark(),
+      themeMode: ThemeMode.dark,
       home: const HomeScreen(),
     );
   }
@@ -293,6 +292,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: const Color(0xFF0B0C10),
       appBar: AppBar(
         title: const Text(
           'FinTrack',
@@ -305,24 +305,31 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Net Balance',
-              style: TextStyle(fontSize: 16, color: Colors.white70),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '₹${balance.toStringAsFixed(2)}',
-              style: const TextStyle(fontSize: 38, fontWeight: FontWeight.bold),
+            GlassCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Net Balance',
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Colors.white.withValues(alpha: 0.65),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '₹${balance.toStringAsFixed(2)}',
+                    style: const TextStyle(
+                      fontSize: 38,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 30),
 
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1B1D22),
-                borderRadius: BorderRadius.circular(18),
-              ),
+            GlassCard(
               child: Row(
                 children: [
                   Icon(Icons.notifications_none, size: 30),
@@ -440,15 +447,11 @@ else
 
             const SizedBox(height: 15),
 
-            Container(
-              width: double.infinity,
-              height: 180,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1B1D22),
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Builder(
+            GlassCard(
+              padding: const EdgeInsets.all(16),
+              child: SizedBox(
+                height: 180,
+                child: Builder(
                 builder: (context) {
                   final categories = [
                     'Food',
@@ -506,6 +509,7 @@ else
                     }).toList(),
                   );
                 },
+                ),
               ),
             ),
 
@@ -525,26 +529,45 @@ else
             ...["Food", "Transport", "Lifestyle", "Bills"].map(
               (category) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        category,
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 15,
+                child: GlassCard(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  borderRadius: BorderRadius.circular(16),
+                  child: Row(
+                    children: [
+                      Icon(
+                        category == 'Food'
+                            ? Icons.restaurant_outlined
+                            : category == 'Transport'
+                                ? Icons.directions_car_outlined
+                                : category == 'Lifestyle'
+                                    ? Icons.favorite_border
+                                    : Icons.receipt_long_outlined,
+                        size: 22,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          category,
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 15,
+                          ),
                         ),
                       ),
-                    ),
-                    Text(
-                      "₹${categoryExpenses(category).toStringAsFixed(2)}",
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
+                      Text(
+                        "₹${categoryExpenses(category).toStringAsFixed(2)}",
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
