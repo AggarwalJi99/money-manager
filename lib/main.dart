@@ -367,7 +367,7 @@ class _HomeScreenState extends State<HomeScreen> {
         backgroundColor: Colors.transparent,
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 96),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1007,23 +1007,10 @@ class _BillsScreenState extends State<BillsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${bill.vendor} • Due ${bill.dueDate.day}/${bill.dueDate.month}/${bill.dueDate.year}',
+                  '${bill.vendor.isEmpty ? '' : '${bill.vendor} • '}Due ${bill.dueDate.day}/${bill.dueDate.month}/${bill.dueDate.year}',
                 ),
                 const SizedBox(height: 4),
-                Text(
-                  getBillStatus(bill),
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12,
-                    color: bill.isPaid
-                        ? Colors.green
-                        : getBillStatus(bill) == 'Overdue'
-                            ? Colors.red
-                            : getBillStatus(bill) == 'Due Today'
-                                ? Colors.orange
-                                : Colors.blue,
-                  ),
-                ),
+                billStatusPill(bill),
               ],
             ),
             trailing: Row(
@@ -1031,7 +1018,7 @@ class _BillsScreenState extends State<BillsScreen> {
           children: [
             Text(
               '₹${bill.amount.toStringAsFixed(0)}',
-              style: const TextStyle(fontWeight: FontWeight.bold),
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
             IconButton(
               icon: const Icon(Icons.delete_outline),

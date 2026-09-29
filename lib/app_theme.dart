@@ -128,29 +128,34 @@ class AuroraScaffold extends StatelessWidget {
     this.bottomNavigationBar,
   });
 
-  static Widget _glow(Color c, double a) {
-    return IgnorePointer(
-      child: Container(
-        width: 460,
-        height: 460,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: RadialGradient(
-            colors: [c.withValues(alpha: a), c.withValues(alpha: 0)],
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Stack(
       fit: StackFit.expand,
       children: [
-        const ColoredBox(color: FTColors.bg),
-        Positioned(top: -170, right: -150, child: _glow(FTColors.indigo, 0.40)),
-        Positioned(bottom: -200, left: -170, child: _glow(FTColors.violet, 0.16)),
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Color(0xFF17143A),
+                Color(0xFF0B0C10),
+                Color(0xFF130F24),
+              ],
+              stops: [0.0, 0.5, 1.0],
+            ),
+          ),
+        ),
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment(0.7, -0.95),
+              radius: 1.0,
+              colors: [Color(0x336C63FF), Color(0x006C63FF)],
+            ),
+          ),
+        ),
         Scaffold(
           backgroundColor: Colors.transparent,
           appBar: appBar,
