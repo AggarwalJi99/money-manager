@@ -72,6 +72,112 @@ Widget billStatusPill(Bill bill) {
   );
 }
 
+IconData categoryIcon(String c) {
+  switch (c) {
+    case 'Food':
+      return Icons.restaurant_outlined;
+    case 'Transport':
+      return Icons.directions_car_outlined;
+    case 'Lifestyle':
+      return Icons.favorite_border;
+    case 'Bills':
+      return Icons.receipt_long_outlined;
+    default:
+      return Icons.arrow_upward;
+  }
+}
+
+Color categoryTint(String c) {
+  switch (c) {
+    case 'Food':
+      return FTColors.warn;
+    case 'Transport':
+      return FTColors.info;
+    case 'Lifestyle':
+      return const Color(0xFFF472B6);
+    case 'Bills':
+      return FTColors.violet;
+    default:
+      return FTColors.expense;
+  }
+}
+
+Widget iconTile(IconData icon, Color color) {
+  return Container(
+    width: 40,
+    height: 40,
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.15),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Icon(icon, size: 20, color: color),
+  );
+}
+
+Widget transactionTile(Transaction t) {
+  if (t.isIncome) return iconTile(Icons.arrow_downward, FTColors.income);
+  return iconTile(categoryIcon(t.category), categoryTint(t.category));
+}
+
+Widget categoryRow(String category, double amount, double total) {
+  final color = categoryTint(category);
+  final share = total == 0 ? 0.0 : amount / total;
+  return Opacity(
+    opacity: amount == 0 ? 0.5 : 1,
+    child: Column(
+      children: [
+        Row(
+          children: [
+            iconTile(categoryIcon(category), color),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                category,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Text(
+              '₹${amount.toStringAsFixed(2)}',
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: Stack(
+            children: [
+              Container(
+                height: 6,
+                color: Colors.white.withValues(alpha: 0.08),
+              ),
+              FractionallySizedBox(
+                alignment: Alignment.centerLeft,
+                widthFactor: share.clamp(0.0, 1.0).toDouble(),
+                child: Container(height: 6, color: color),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+String shortDate(DateTime d) {
+  const m = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+  return '${d.day} ${m[d.month - 1]}';
+}
+
 class Bill {
   final String name;
   final double amount;
@@ -542,136 +648,40 @@ else
 
             const SizedBox(height: 28),
 
-            Text(
+            const Text(
               'This Month',
               style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold),
             ),
 
-            const SizedBox(height: 15),
-
-            GlassCard(
-              padding: const EdgeInsets.all(16),
-              child: SizedBox(
-                height: 180,
-                child: Builder(
-                builder: (context) {
-                  final categories = [
-                    'Food',
-                    'Transport',
-                    'Lifestyle',
-                    'Bills',
-                  ];
-
-                  final total = categories.fold<double>(
-                    0,
-                    (sum, category) => sum + categoryExpenses(category),
-                  );
-
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: categories.map((category) {
-                      final amount = categoryExpenses(category);
-                      final barHeight = total == 0
-                          ? 0.0
-                          : (amount / total) * 100;
-
-                      return Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            Text(
-                              '₹${amount.toStringAsFixed(0)}',
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 11,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Container(
-                              width: 28,
-                              height: barHeight,
-                              decoration: BoxDecoration(
-                                color: Theme.of(context).colorScheme.primary,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              category,
-                              style: const TextStyle(
-                                color: Colors.white54,
-                                fontSize: 10,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
-                      );
-                    }).toList(),
-                  );
-                },
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 28),
-
-            Text(
-              "Spending by Category",
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-
             const SizedBox(height: 12),
 
-            ...["Food", "Transport", "Lifestyle", "Bills"].map(
-              (category) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: GlassCard(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 14,
-                  ),
-                  borderRadius: BorderRadius.circular(16),
-                  blur: false,
-                  child: Row(
+            GlassCard(
+              padding: const EdgeInsets.all(18),
+              child: Builder(
+                builder: (context) {
+                  const categories = ['Food', 'Transport', 'Lifestyle', 'Bills'];
+                  final total = categories.fold<double>(
+                    0,
+                    (sum, c) => sum + categoryExpenses(c),
+                  );
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
-                        category == 'Food'
-                            ? Icons.restaurant_outlined
-                            : category == 'Transport'
-                                ? Icons.directions_car_outlined
-                                : category == 'Lifestyle'
-                                    ? Icons.favorite_border
-                                    : Icons.receipt_long_outlined,
-                        size: 22,
-                        color: Theme.of(context).colorScheme.primary,
+                      const Text(
+                        'Spending by category',
+                        style: TextStyle(color: Colors.white54, fontSize: 13),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          category,
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 15,
+                      const SizedBox(height: 16),
+                      for (final c in categories)
+                        Padding(
+                          padding: EdgeInsets.only(
+                            bottom: c == categories.last ? 0 : 18,
                           ),
+                          child: categoryRow(c, categoryExpenses(c), total),
                         ),
-                      ),
-                      Text(
-                        "₹${categoryExpenses(category).toStringAsFixed(2)}",
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
                     ],
-                  ),
-                ),
+                  );
+                },
               ),
             ),
 
@@ -696,7 +706,7 @@ else
                 hintStyle: const TextStyle(color: Colors.white54),
                 prefixIcon: const Icon(Icons.search, color: Colors.white54),
                 filled: true,
-                fillColor: const Color(0xFF1B1D22),
+                fillColor: Colors.white.withValues(alpha: 0.06),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
                   borderSide: BorderSide.none,
@@ -713,6 +723,13 @@ else
                     padding: const EdgeInsets.only(right: 8),
                     child: ChoiceChip(
                       label: Text(filter),
+                      showCheckmark: false,
+                      shape: const StadiumBorder(),
+                      selectedColor: FTColors.indigo.withValues(alpha: 0.35),
+                      backgroundColor: Colors.white.withValues(alpha: 0.05),
+                      side: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.12),
+                      ),
                       selected: transactionFilter == filter,
                       onSelected: (_) {
                         setState(() {
@@ -748,11 +765,7 @@ else
                       decoration: glassRowDecoration(16),
                       child: Row(
                         children: [
-                          Icon(
-                            transaction.isIncome
-                                ? Icons.arrow_downward
-                                : Icons.arrow_upward,
-                          ),
+                          transactionTile(transaction),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Column(
@@ -761,16 +774,19 @@ else
                                 Text(
                                   transaction.category,
                                   style: const TextStyle(
+                                    fontSize: 15,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
-                                if (transaction.note.isNotEmpty)
-                                  Text(
-                                    transaction.note,
-                                    style: const TextStyle(
-                                      color: Colors.white54,
-                                    ),
+                                Text(
+                                  transaction.note.isEmpty
+                                      ? shortDate(transaction.date)
+                                      : '${shortDate(transaction.date)} • ${transaction.note}',
+                                  style: const TextStyle(
+                                    color: Colors.white54,
+                                    fontSize: 12,
                                   ),
+                                ),
                                 if (transaction.receiptData != null)
                                   Align(
                                     alignment: Alignment.centerLeft,
@@ -822,8 +838,19 @@ else
                                           },
                                         );
                                       },
-                                      icon: const Icon(Icons.receipt_long),
-                                      label: const Text('View Receipt'),
+                                      style: TextButton.styleFrom(
+                                        padding: EdgeInsets.zero,
+                                        minimumSize: const Size(0, 32),
+                                        foregroundColor: FTColors.violet,
+                                      ),
+                                      icon: const Icon(
+                                        Icons.receipt_long,
+                                        size: 16,
+                                      ),
+                                      label: const Text(
+                                        'Receipt',
+                                        style: TextStyle(fontSize: 12),
+                                      ),
                                     ),
                                   ),
                               ],
@@ -831,7 +858,13 @@ else
                           ),
                           Text(
                             '${transaction.isIncome ? '+' : '-'}₹${transaction.amount.toStringAsFixed(2)}',
-                            style: const TextStyle(fontWeight: FontWeight.bold),
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                              color: transaction.isIncome
+                                  ? FTColors.income
+                                  : FTColors.expense,
+                            ),
                           ),
                         ],
                       ),

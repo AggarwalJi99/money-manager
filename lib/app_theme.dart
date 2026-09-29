@@ -15,6 +15,8 @@ class FinTrackTheme {
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.transparent,
         elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
       ),
       cardTheme: const CardThemeData(
         color: Color(0xFF1B1D22),
@@ -139,9 +141,9 @@ class AuroraScaffold extends StatelessWidget {
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
               colors: [
-                Color(0xFF17143A),
+                Color(0xFF12102B),
                 Color(0xFF0B0C10),
-                Color(0xFF130F24),
+                Color(0xFF0F0D1A),
               ],
               stops: [0.0, 0.5, 1.0],
             ),
@@ -152,7 +154,7 @@ class AuroraScaffold extends StatelessWidget {
             gradient: RadialGradient(
               center: Alignment(0.7, -0.95),
               radius: 1.0,
-              colors: [Color(0x336C63FF), Color(0x006C63FF)],
+              colors: [Color(0x246C63FF), Color(0x006C63FF)],
             ),
           ),
         ),
