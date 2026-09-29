@@ -291,8 +291,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFF0B0C10),
+    return AuroraScaffold(
       appBar: AppBar(
         title: const Text(
           'FinTrack',
@@ -535,6 +534,7 @@ else
                     vertical: 14,
                   ),
                   borderRadius: BorderRadius.circular(16),
+                  blur: false,
                   child: Row(
                     children: [
                       Icon(
@@ -627,10 +627,7 @@ else
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1B1D22),
-                  borderRadius: BorderRadius.circular(18),
-                ),
+                decoration: glassRowDecoration(18),
                 child: const Center(
                   child: Text(
                     'No transactions yet',
@@ -645,10 +642,7 @@ else
                     (transaction) => Container(
                       margin: const EdgeInsets.only(bottom: 10),
                       padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF1B1D22),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
+                      decoration: glassRowDecoration(16),
                       child: Row(
                         children: [
                           Icon(
@@ -829,7 +823,7 @@ class _BillsScreenState extends State<BillsScreen> {
     final unpaidBills = widget.bills.where((bill) => !bill.isPaid).toList();
     final paidBills = widget.bills.where((bill) => bill.isPaid).toList();
 
-    return Scaffold(
+    return AuroraScaffold(
       appBar: AppBar(
         title: const Text('Bills'),
       ),
@@ -880,10 +874,7 @@ class _BillsScreenState extends State<BillsScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1B1D22),
-        borderRadius: BorderRadius.circular(16),
-      ),
+      decoration: glassRowDecoration(16),
       child: ListTile(
         contentPadding: EdgeInsets.zero,
         onTap: () async {
@@ -991,7 +982,7 @@ class BillDetailsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return AuroraScaffold(
       appBar: AppBar(
         title: const Text('Bill Details'),
       ),
@@ -1204,7 +1195,7 @@ class _AddBillScreenState extends State<AddBillScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return AuroraScaffold(
       appBar: AppBar(
         title: const Text('Add Bill'),
       ),
@@ -1339,7 +1330,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   Widget build(BuildContext context) {
     final categories = isIncome ? incomeCategories : expenseCategories;
 
-    return Scaffold(
+    return AuroraScaffold(
       appBar: AppBar(title: const Text('Add Transaction')),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
