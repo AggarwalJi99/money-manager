@@ -121,6 +121,7 @@ class AuroraScaffold extends StatelessWidget {
   final Widget? body;
   final Widget? floatingActionButton;
   final Widget? bottomNavigationBar;
+  final bool extendBody;
 
   const AuroraScaffold({
     super.key,
@@ -128,6 +129,7 @@ class AuroraScaffold extends StatelessWidget {
     this.body,
     this.floatingActionButton,
     this.bottomNavigationBar,
+    this.extendBody = false,
   });
 
   @override
@@ -164,8 +166,112 @@ class AuroraScaffold extends StatelessWidget {
           body: body,
           floatingActionButton: floatingActionButton,
           bottomNavigationBar: bottomNavigationBar,
+          extendBody: extendBody,
         ),
       ],
+    );
+  }
+}
+
+class GlassNavBar extends StatelessWidget {
+  final int index;
+  final ValueChanged<int> onChanged;
+
+  const GlassNavBar({super.key, required this.index, required this.onChanged});
+
+  static const _labels = [
+    'Home',
+    'Transactions',
+    'Bills',
+    'Reports',
+    'Settings',
+  ];
+  static const _icons = [
+    Icons.home_outlined,
+    Icons.swap_horiz_outlined,
+    Icons.receipt_long_outlined,
+    Icons.insights_outlined,
+    Icons.settings_outlined,
+  ];
+  static const _activeIcons = [
+    Icons.home_rounded,
+    Icons.swap_horiz_rounded,
+    Icons.receipt_long_rounded,
+    Icons.insights_rounded,
+    Icons.settings_rounded,
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(30),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+            child: Container(
+              height: 64,
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: const Color(0xFF14131F).withValues(alpha: 0.62),
+                borderRadius: BorderRadius.circular(30),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.12),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < _labels.length; i++)
+                    Expanded(
+                      flex: i == index ? 3 : 1,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => onChanged(i),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 220),
+                          decoration: BoxDecoration(
+                            color: i == index
+                                ? FTColors.indigo.withValues(alpha: 0.35)
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                i == index ? _activeIcons[i] : _icons[i],
+                                size: 22,
+                                color:
+                                    i == index ? Colors.white : Colors.white54,
+                              ),
+                              if (i == index) ...[
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    _labels[i],
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -170,6 +170,63 @@ Widget categoryRow(String category, double amount, double total) {
   );
 }
 
+Widget comingSoonTab(
+  IconData icon,
+  String title,
+  String text,
+  List<String> items,
+) {
+  return ListView(
+    padding: const EdgeInsets.fromLTRB(20, 20, 20, 110),
+    children: [
+      GlassCard(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          children: [
+            iconTile(icon, FTColors.violet),
+            const SizedBox(height: 16),
+            Text(
+              title,
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              text,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white60),
+            ),
+            const SizedBox(height: 18),
+            for (final item in items)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    const Icon(Icons.circle, size: 6, color: Colors.white38),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        item,
+                        style: const TextStyle(color: Colors.white70),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 14),
+            const Text(
+              'Coming soon',
+              style: TextStyle(
+                color: FTColors.violet,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
+}
+
 String shortDate(DateTime d) {
   const m = [
     'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -244,6 +301,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String searchQuery = '';
   String transactionFilter = 'All';
   bool hideBalance = false;
+  int tabIndex = 0;
 
   List<Transaction> get filteredTransactions {
     return transactions.where((transaction) {
@@ -429,6 +487,258 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  List<Widget> _transactionSection({required bool full}) {
+    return [
+            if (!full) ...[Text(
+              "Recent Transactions",
+              style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold),
+            ),
+
+            const SizedBox(height: 15),
+
+            ],
+            if (full) ...[TextField(
+              onChanged: (value) {
+                setState(() {
+                  searchQuery = value;
+                });
+              },
+              style: const TextStyle(color: Colors.white),
+              decoration: InputDecoration(
+                hintText: 'Search transactions...',
+                hintStyle: const TextStyle(color: Colors.white54),
+                prefixIcon: const Icon(Icons.search, color: Colors.white54),
+                filled: true,
+                fillColor: Colors.white.withValues(alpha: 0.06),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 12),
+
+            Row(
+              children: [
+                for (final filter in ['All', 'Income', 'Expense'])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(filter),
+                      showCheckmark: false,
+                      labelStyle: TextStyle(
+                        color: transactionFilter == filter
+                            ? Colors.white
+                            : Colors.white70,
+                        fontWeight: transactionFilter == filter
+                            ? FontWeight.w600
+                            : FontWeight.normal,
+                      ),
+                      shape: const StadiumBorder(),
+                      selectedColor: FTColors.indigo.withValues(alpha: 0.35),
+                      backgroundColor: Colors.white.withValues(alpha: 0.05),
+                      side: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.12),
+                      ),
+                      selected: transactionFilter == filter,
+                      onSelected: (_) {
+                        setState(() {
+                          transactionFilter = filter;
+                        });
+                      },
+                    ),
+                  ),
+              ],
+            ),
+
+            const SizedBox(height: 15),
+
+            ],
+            if (filteredTransactions.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(20),
+                decoration: glassRowDecoration(18),
+                child: const Center(
+                  child: Text(
+                    'No transactions yet',
+                    style: TextStyle(color: Colors.white54),
+                  ),
+                ),
+              )
+            else
+              ...filteredTransactions
+                  .take(full ? filteredTransactions.length : 5)
+                  .map(
+                    (transaction) => Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(16),
+                      decoration: glassRowDecoration(16),
+                      child: Row(
+                        children: [
+                          transactionTile(transaction),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  transaction.category,
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                Text(
+                                  transaction.note.isEmpty
+                                      ? shortDate(transaction.date)
+                                      : '${shortDate(transaction.date)} • ${transaction.note}',
+                                  style: const TextStyle(
+                                    color: Colors.white54,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                if (transaction.receiptData != null)
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: TextButton.icon(
+                                      onPressed: () {
+                                        showDialog(
+                                          context: context,
+                                          builder: (context) {
+                                            return AlertDialog(
+                                              title: const Text('Receipt'),
+                                              content: FutureBuilder(
+                                                future: Future.value(
+                                                  base64Decode(
+                                                    transaction.receiptData!,
+                                                  ),
+                                                ),
+                                                builder: (context, snapshot) {
+                                                  if (snapshot.connectionState ==
+                                                      ConnectionState.waiting) {
+                                                    return const SizedBox(
+                                                      height: 200,
+                                                      child: Center(
+                                                        child:
+                                                            CircularProgressIndicator(),
+                                                      ),
+                                                    );
+                                                  }
+
+                                                  if (!snapshot.hasData) {
+                                                    return const Text(
+                                                      'Unable to load receipt.',
+                                                    );
+                                                  }
+
+                                                  return Image.memory(
+                                                    snapshot.data!,
+                                                    fit: BoxFit.contain,
+                                                  );
+                                                },
+                                              ),
+                                              actions: [
+                                                TextButton(
+                                                  onPressed: () =>
+                                                      Navigator.pop(context),
+                                                  child: const Text('Close'),
+                                                ),
+                                              ],
+                                            );
+                                          },
+                                        );
+                                      },
+                                      style: TextButton.styleFrom(
+                                        padding: EdgeInsets.zero,
+                                        minimumSize: const Size(0, 32),
+                                        foregroundColor: FTColors.violet,
+                                      ),
+                                      icon: const Icon(
+                                        Icons.receipt_long,
+                                        size: 16,
+                                      ),
+                                      label: const Text(
+                                        'Receipt',
+                                        style: TextStyle(fontSize: 12),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          Text(
+                            '${transaction.isIncome ? '+' : '-'}₹${transaction.amount.toStringAsFixed(2)}',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                              color: transaction.isIncome
+                                  ? FTColors.income
+                                  : FTColors.expense,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+            if (!full && filteredTransactions.length > 5)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => _selectTab(1),
+                  child: const Text('See all transactions'),
+                ),
+              ),
+    ];
+  }
+
+  void _selectTab(int i) {
+    setState(() {
+      tabIndex = i;
+      searchQuery = '';
+      transactionFilter = 'All';
+    });
+  }
+
+  Widget _tabBody() {
+    switch (tabIndex) {
+      case 1:
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 110),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: _transactionSection(full: true),
+          ),
+        );
+      case 2:
+        return BillsScreen(
+          bills: bills,
+          onBillsChanged: saveBills,
+          embedded: true,
+        );
+      case 3:
+        return comingSoonTab(
+          Icons.insights_outlined,
+          'Reports',
+          'Charts and spending analytics will live here.',
+          ['Income vs expenses', 'Spending by category', 'Monthly trends'],
+        );
+      default:
+        return comingSoonTab(
+          Icons.settings_outlined,
+          'Settings',
+          'Make FinTrack yours.',
+          [
+            'Theme: light, dark or system',
+            'Accent colour',
+            'Notifications',
+            'Backup and cloud sync',
+          ],
+        );
+    }
+  }
+
   Widget _statPill(String label, double amount, Color color, IconData icon) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -465,14 +775,21 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     return AuroraScaffold(
+      extendBody: true,
+      bottomNavigationBar: GlassNavBar(
+        index: tabIndex,
+        onChanged: _selectTab,
+      ),
       appBar: AppBar(
-        title: const Text(
-          'FinTrack',
-          style: TextStyle(fontWeight: FontWeight.bold),
+        title: Text(
+          const ['FinTrack', 'Transactions', 'Bills', 'Reports', 'Settings'][tabIndex],
+          style: const TextStyle(fontWeight: FontWeight.bold),
         ),
         backgroundColor: Colors.transparent,
       ),
-      body: SingleChildScrollView(
+      body: tabIndex != 0
+          ? _tabBody()
+          : SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 96),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -630,17 +947,7 @@ else
             Align(
               alignment: Alignment.centerRight,
               child: TextButton.icon(
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => BillsScreen(
-  bills: bills,
-  onBillsChanged: saveBills,
-),
-                    ),
-                  );
-                },
+                onPressed: () => _selectTab(2),
                 icon: const Icon(Icons.arrow_forward),
                 label: const Text('View All Bills'),
               ),
@@ -687,193 +994,11 @@ else
 
             const SizedBox(height: 18),
 
-            Text(
-              "Recent Transactions",
-              style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold),
-            ),
-
-            const SizedBox(height: 15),
-
-            TextField(
-              onChanged: (value) {
-                setState(() {
-                  searchQuery = value;
-                });
-              },
-              style: const TextStyle(color: Colors.white),
-              decoration: InputDecoration(
-                hintText: 'Search transactions...',
-                hintStyle: const TextStyle(color: Colors.white54),
-                prefixIcon: const Icon(Icons.search, color: Colors.white54),
-                filled: true,
-                fillColor: Colors.white.withValues(alpha: 0.06),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide.none,
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 12),
-
-            Row(
-              children: [
-                for (final filter in ['All', 'Income', 'Expense'])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: Text(filter),
-                      showCheckmark: false,
-                      shape: const StadiumBorder(),
-                      selectedColor: FTColors.indigo.withValues(alpha: 0.35),
-                      backgroundColor: Colors.white.withValues(alpha: 0.05),
-                      side: BorderSide(
-                        color: Colors.white.withValues(alpha: 0.12),
-                      ),
-                      selected: transactionFilter == filter,
-                      onSelected: (_) {
-                        setState(() {
-                          transactionFilter = filter;
-                        });
-                      },
-                    ),
-                  ),
-              ],
-            ),
-
-            const SizedBox(height: 15),
-
-            if (filteredTransactions.isEmpty)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(20),
-                decoration: glassRowDecoration(18),
-                child: const Center(
-                  child: Text(
-                    'No transactions yet',
-                    style: TextStyle(color: Colors.white54),
-                  ),
-                ),
-              )
-            else
-              ...filteredTransactions
-                  .take(5)
-                  .map(
-                    (transaction) => Container(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      padding: const EdgeInsets.all(16),
-                      decoration: glassRowDecoration(16),
-                      child: Row(
-                        children: [
-                          transactionTile(transaction),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  transaction.category,
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                Text(
-                                  transaction.note.isEmpty
-                                      ? shortDate(transaction.date)
-                                      : '${shortDate(transaction.date)} • ${transaction.note}',
-                                  style: const TextStyle(
-                                    color: Colors.white54,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                                if (transaction.receiptData != null)
-                                  Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: TextButton.icon(
-                                      onPressed: () {
-                                        showDialog(
-                                          context: context,
-                                          builder: (context) {
-                                            return AlertDialog(
-                                              title: const Text('Receipt'),
-                                              content: FutureBuilder(
-                                                future: Future.value(
-                                                  base64Decode(
-                                                    transaction.receiptData!,
-                                                  ),
-                                                ),
-                                                builder: (context, snapshot) {
-                                                  if (snapshot.connectionState ==
-                                                      ConnectionState.waiting) {
-                                                    return const SizedBox(
-                                                      height: 200,
-                                                      child: Center(
-                                                        child:
-                                                            CircularProgressIndicator(),
-                                                      ),
-                                                    );
-                                                  }
-
-                                                  if (!snapshot.hasData) {
-                                                    return const Text(
-                                                      'Unable to load receipt.',
-                                                    );
-                                                  }
-
-                                                  return Image.memory(
-                                                    snapshot.data!,
-                                                    fit: BoxFit.contain,
-                                                  );
-                                                },
-                                              ),
-                                              actions: [
-                                                TextButton(
-                                                  onPressed: () =>
-                                                      Navigator.pop(context),
-                                                  child: const Text('Close'),
-                                                ),
-                                              ],
-                                            );
-                                          },
-                                        );
-                                      },
-                                      style: TextButton.styleFrom(
-                                        padding: EdgeInsets.zero,
-                                        minimumSize: const Size(0, 32),
-                                        foregroundColor: FTColors.violet,
-                                      ),
-                                      icon: const Icon(
-                                        Icons.receipt_long,
-                                        size: 16,
-                                      ),
-                                      label: const Text(
-                                        'Receipt',
-                                        style: TextStyle(fontSize: 12),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                          Text(
-                            '${transaction.isIncome ? '+' : '-'}₹${transaction.amount.toStringAsFixed(2)}',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
-                              color: transaction.isIncome
-                                  ? FTColors.income
-                                  : FTColors.expense,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+            ..._transactionSection(full: false),
           ],
         ),
       ),
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: tabIndex > 2 ? null : FloatingActionButton(
             onPressed: () {
               showModalBottomSheet(
                 context: context,
@@ -941,11 +1066,13 @@ else
 class BillsScreen extends StatefulWidget {
   final List<Bill> bills;
   final Future<void> Function() onBillsChanged;
+  final bool embedded;
 
   const BillsScreen({
     super.key,
     required this.bills,
     required this.onBillsChanged,
+    this.embedded = false,
   });
 
   @override
@@ -959,12 +1086,8 @@ class _BillsScreenState extends State<BillsScreen> {
     final unpaidBills = widget.bills.where((bill) => !bill.isPaid).toList();
     final paidBills = widget.bills.where((bill) => bill.isPaid).toList();
 
-    return AuroraScaffold(
-      appBar: AppBar(
-        title: const Text('Bills'),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
+    final page = ListView(
+        padding: EdgeInsets.fromLTRB(20, 20, 20, widget.embedded ? 110 : 20),
         children: [
           const Text(
             'Unpaid Bills',
@@ -1002,7 +1125,11 @@ class _BillsScreenState extends State<BillsScreen> {
               (bill) => _billCard(context, bill),
             ),
         ],
-      ),
+      );
+    if (widget.embedded) return page;
+    return AuroraScaffold(
+      appBar: AppBar(title: const Text('Bills')),
+      body: page,
     );
   }
 
