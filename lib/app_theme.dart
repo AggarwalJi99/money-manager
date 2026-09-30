@@ -86,21 +86,12 @@ class GlassCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final box = Container(
-      padding: const EdgeInsets.all(1),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Colors.white.withValues(alpha: 0.30),
-            Colors.white.withValues(alpha: 0.05),
-            Colors.white.withValues(alpha: 0.12),
-          ],
-          stops: const [0.0, 0.55, 1.0],
-        ),
-        borderRadius: borderRadius,
-      ),
+    final box = CustomPaint(
+      foregroundPainter: _RingPainter(borderRadius, [
+        Colors.white.withValues(alpha: 0.30),
+        Colors.white.withValues(alpha: 0.05),
+        Colors.white.withValues(alpha: 0.12),
+      ]),
       child: Container(
         padding: padding,
         decoration: BoxDecoration(
@@ -296,19 +287,14 @@ class GlassNavBar extends StatelessWidget {
               borderRadius: BorderRadius.circular(34),
               child: BackdropFilter(
                 filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-                child: Container(
-                  padding: const EdgeInsets.all(1.2),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        Colors.white.withValues(alpha: 0.32),
-                        Colors.white.withValues(alpha: 0.05),
-                        FTColors.indigo.withValues(alpha: 0.35),
-                      ],
-                    ),
-                    borderRadius: BorderRadius.circular(34),
+                child: CustomPaint(
+                  foregroundPainter: _RingPainter(
+                    BorderRadius.circular(34),
+                    [
+                      Colors.white.withValues(alpha: 0.32),
+                      Colors.white.withValues(alpha: 0.05),
+                      FTColors.indigo.withValues(alpha: 0.35),
+                    ],
                   ),
                   child: Container(
                     height: 72,
@@ -321,7 +307,7 @@ class GlassNavBar extends StatelessWidget {
                           const Color(0xFF0D0C18).withValues(alpha: 0.88),
                         ],
                       ),
-                      borderRadius: BorderRadius.circular(33),
+                      borderRadius: BorderRadius.circular(34),
                     ),
                     child: LayoutBuilder(
                       builder: (context, box) {
@@ -408,4 +394,29 @@ class GlowFab extends StatelessWidget {
       ),
     );
   }
+}
+
+class _RingPainter extends CustomPainter {
+  final BorderRadius radius;
+  final List<Color> colors;
+
+  const _RingPainter(this.radius, this.colors);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: colors,
+        stops: const [0.0, 0.55, 1.0],
+      ).createShader(rect);
+    canvas.drawRRect(radius.toRRect(rect).deflate(0.6), paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _RingPainter old) => true;
 }
