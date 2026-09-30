@@ -177,7 +177,7 @@ Widget comingSoonTab(
   List<String> items,
 ) {
   return ListView(
-    padding: const EdgeInsets.fromLTRB(20, 20, 20, 110),
+    padding: const EdgeInsets.fromLTRB(20, 20, 20, 170),
     children: [
       GlassCard(
         padding: const EdgeInsets.all(24),
@@ -302,6 +302,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String transactionFilter = 'All';
   bool hideBalance = false;
   int tabIndex = 0;
+  int _tabDir = 1;
 
   List<Transaction> get filteredTransactions {
     return transactions.where((transaction) {
@@ -693,104 +694,29 @@ class _HomeScreenState extends State<HomeScreen> {
     ];
   }
 
-  void _selectTab(int i) {
-    setState(() {
-      tabIndex = i;
-      searchQuery = '';
-      transactionFilter = 'All';
-    });
-  }
-
-  Widget _tabBody() {
-    switch (tabIndex) {
-      case 1:
-        return SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 110),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: _transactionSection(full: true),
+  Widget _animatedBody() {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 300),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeIn,
+      transitionBuilder: (child, anim) {
+        final incoming = child.key == ValueKey(tabIndex);
+        final dx = (incoming ? 1 : -1) * _tabDir * 0.06;
+        return FadeTransition(
+          opacity: anim,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: Offset(dx, 0),
+              end: Offset.zero,
+            ).animate(anim),
+            child: child,
           ),
         );
-      case 2:
-        return BillsScreen(
-          bills: bills,
-          onBillsChanged: saveBills,
-          embedded: true,
-        );
-      case 3:
-        return comingSoonTab(
-          Icons.insights_outlined,
-          'Reports',
-          'Charts and spending analytics will live here.',
-          ['Income vs expenses', 'Spending by category', 'Monthly trends'],
-        );
-      default:
-        return comingSoonTab(
-          Icons.settings_outlined,
-          'Settings',
-          'Make FinTrack yours.',
-          [
-            'Theme: light, dark or system',
-            'Accent colour',
-            'Notifications',
-            'Backup and cloud sync',
-          ],
-        );
-    }
-  }
-
-  Widget _statPill(String label, double amount, Color color, IconData icon) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withValues(alpha: 0.25)),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, size: 16, color: color),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label, style: TextStyle(fontSize: 11, color: color)),
-                Text(
-                  hideBalance ? '₹ ••••' : '₹${amount.toStringAsFixed(2)}',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AuroraScaffold(
-      extendBody: true,
-      bottomNavigationBar: GlassNavBar(
-        index: tabIndex,
-        onChanged: _selectTab,
-      ),
-      appBar: AppBar(
-        title: Text(
-          const ['FinTrack', 'Transactions', 'Bills', 'Reports', 'Settings'][tabIndex],
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
-        backgroundColor: Colors.transparent,
-      ),
-      body: tabIndex != 0
-          ? _tabBody()
-          : SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 96),
+      },
+      child: KeyedSubtree(
+        key: ValueKey(tabIndex),
+        child: tabIndex != 0 ? _tabBody() : SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 170),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -998,7 +924,107 @@ else
           ],
         ),
       ),
-      floatingActionButton: tabIndex > 2 ? null : FloatingActionButton(
+      ),
+    );
+  }
+
+  void _selectTab(int i) {
+    _tabDir = i >= tabIndex ? 1 : -1;
+    setState(() {
+      tabIndex = i;
+      searchQuery = '';
+      transactionFilter = 'All';
+    });
+  }
+
+  Widget _tabBody() {
+    switch (tabIndex) {
+      case 1:
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 170),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: _transactionSection(full: true),
+          ),
+        );
+      case 2:
+        return BillsScreen(
+          bills: bills,
+          onBillsChanged: saveBills,
+          embedded: true,
+        );
+      case 3:
+        return comingSoonTab(
+          Icons.insights_outlined,
+          'Reports',
+          'Charts and spending analytics will live here.',
+          ['Income vs expenses', 'Spending by category', 'Monthly trends'],
+        );
+      default:
+        return comingSoonTab(
+          Icons.settings_outlined,
+          'Settings',
+          'Make FinTrack yours.',
+          [
+            'Theme: light, dark or system',
+            'Accent colour',
+            'Notifications',
+            'Backup and cloud sync',
+          ],
+        );
+    }
+  }
+
+  Widget _statPill(String label, double amount, Color color, IconData icon) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 16, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: TextStyle(fontSize: 11, color: color)),
+                Text(
+                  hideBalance ? '₹ ••••' : '₹${amount.toStringAsFixed(2)}',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AuroraScaffold(
+      extendBody: true,
+      bottomNavigationBar: GlassNavBar(
+        index: tabIndex,
+        onChanged: _selectTab,
+      ),
+      appBar: AppBar(
+        title: Text(
+          const ['FinTrack', 'Transactions', 'Bills', 'Reports', 'Settings'][tabIndex],
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+        backgroundColor: Colors.transparent,
+      ),
+      body: _animatedBody(),
+      floatingActionButton: tabIndex > 2 ? null : GlowFab(
             onPressed: () {
               showModalBottomSheet(
                 context: context,
@@ -1087,7 +1113,7 @@ class _BillsScreenState extends State<BillsScreen> {
     final paidBills = widget.bills.where((bill) => bill.isPaid).toList();
 
     final page = ListView(
-        padding: EdgeInsets.fromLTRB(20, 20, 20, widget.embedded ? 110 : 20),
+        padding: EdgeInsets.fromLTRB(20, 20, 20, widget.embedded ? 170 : 20),
         children: [
           const Text(
             'Unpaid Bills',

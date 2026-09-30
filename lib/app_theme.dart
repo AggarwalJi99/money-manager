@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 
 class FinTrackTheme {
   static ThemeData dark() {
@@ -8,8 +9,8 @@ class FinTrackTheme {
       brightness: Brightness.dark,
       scaffoldBackgroundColor: const Color(0xFF0B0C10),
       colorScheme: const ColorScheme.dark(
-        primary: Color(0xFF6C63FF),
-        secondary: Color(0xFF8B85FF),
+        primary: Color(0xFF8B5CF6),
+        secondary: Color(0xFFA78BFA),
         surface: Color(0xFF1B1D22),
       ),
       appBarTheme: const AppBarTheme(
@@ -31,7 +32,7 @@ class FinTrackTheme {
       useMaterial3: true,
       brightness: Brightness.light,
       colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFF6C63FF),
+        seedColor: const Color(0xFF8B5CF6),
         brightness: Brightness.light,
       ),
       appBarTheme: const AppBarTheme(
@@ -43,7 +44,7 @@ class FinTrackTheme {
 
 class FTColors {
   static const bg = Color(0xFF0B0C10);
-  static const indigo = Color(0xFF6C63FF);
+  static const indigo = Color(0xFF8B5CF6);
   static const violet = Color(0xFF9B5DE5);
   static const income = Color(0xFF34D399);
   static const expense = Color(0xFFFF6B6B);
@@ -86,21 +87,36 @@ class GlassCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final box = Container(
-      padding: padding,
+      padding: const EdgeInsets.all(1),
       decoration: BoxDecoration(
-        color: const Color(0xFF1B1D22).withValues(alpha: 0.45),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            Colors.white.withValues(alpha: 0.10),
-            Colors.white.withValues(alpha: 0.03),
+            Colors.white.withValues(alpha: 0.30),
+            Colors.white.withValues(alpha: 0.05),
+            Colors.white.withValues(alpha: 0.12),
           ],
+          stops: const [0.0, 0.55, 1.0],
         ),
         borderRadius: borderRadius,
-        border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
       ),
-      child: child,
+      child: Container(
+        padding: padding,
+        decoration: BoxDecoration(
+          color: const Color(0xFF1B1D22).withValues(alpha: 0.45),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Colors.white.withValues(alpha: 0.10),
+              Colors.white.withValues(alpha: 0.03),
+            ],
+          ),
+          borderRadius: borderRadius,
+        ),
+        child: child,
+      ),
     );
     final card = ClipRRect(
       borderRadius: borderRadius,
@@ -156,7 +172,7 @@ class AuroraScaffold extends StatelessWidget {
             gradient: RadialGradient(
               center: Alignment(0.7, -0.95),
               radius: 1.0,
-              colors: [Color(0x246C63FF), Color(0x006C63FF)],
+              colors: [Color(0x248B5CF6), Color(0x008B5CF6)],
             ),
           ),
         ),
@@ -201,73 +217,191 @@ class GlassNavBar extends StatelessWidget {
     Icons.settings_rounded,
   ];
 
+  Widget _item(int i) {
+    final active = i == index;
+    return Semantics(
+      button: true,
+      selected: active,
+      label: _labels[i],
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          if (!active) HapticFeedback.selectionClick();
+          onChanged(i);
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 280),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: active ? 0 : 0.045),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: active ? 0 : 0.07),
+              ),
+            ),
+            child: Center(
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(end: active ? 1.0 : 0.0),
+                duration: const Duration(milliseconds: 280),
+                curve: Curves.easeOut,
+                builder: (context, t, _) => Icon(
+                  active ? _activeIcons[i] : _icons[i],
+                  size: 23 + 3 * t,
+                  color: Color.lerp(Colors.white54, Colors.white, t),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _glowTile() {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            FTColors.indigo.withValues(alpha: 0.60),
+            FTColors.indigo.withValues(alpha: 0.18),
+          ],
+        ),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+        boxShadow: [
+          BoxShadow(
+            color: FTColors.indigo.withValues(alpha: 0.45),
+            blurRadius: 22,
+            spreadRadius: -2,
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(30),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-            child: Container(
-              height: 64,
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: const Color(0xFF14131F).withValues(alpha: 0.62),
-                borderRadius: BorderRadius.circular(30),
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.12),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(34),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                child: Container(
+                  padding: const EdgeInsets.all(1.2),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Colors.white.withValues(alpha: 0.32),
+                        Colors.white.withValues(alpha: 0.05),
+                        FTColors.indigo.withValues(alpha: 0.35),
+                      ],
+                    ),
+                    borderRadius: BorderRadius.circular(34),
+                  ),
+                  child: Container(
+                    height: 72,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          const Color(0xFF1B1836).withValues(alpha: 0.78),
+                          const Color(0xFF0D0C18).withValues(alpha: 0.88),
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(33),
+                    ),
+                    child: LayoutBuilder(
+                      builder: (context, box) {
+                        final slot = box.maxWidth / _labels.length;
+                        return Stack(
+                          children: [
+                            AnimatedPositioned(
+                              duration: const Duration(milliseconds: 340),
+                              curve: Curves.easeOutCubic,
+                              left: index * slot + 6,
+                              top: 8,
+                              width: slot - 12,
+                              height: 56,
+                              child: _glowTile(),
+                            ),
+                            Positioned.fill(
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (var i = 0; i < _labels.length; i++)
+                                    Expanded(child: _item(i)),
+                                ],
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
                 ),
               ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = 0; i < _labels.length; i++)
-                    Expanded(
-                      flex: i == index ? 3 : 1,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => onChanged(i),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 220),
-                          decoration: BoxDecoration(
-                            color: i == index
-                                ? FTColors.indigo.withValues(alpha: 0.35)
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(24),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                i == index ? _activeIcons[i] : _icons[i],
-                                size: 22,
-                                color:
-                                    i == index ? Colors.white : Colors.white54,
-                              ),
-                              if (i == index) ...[
-                                const SizedBox(width: 6),
-                                Flexible(
-                                  child: Text(
-                                    _labels[i],
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class GlowFab extends StatelessWidget {
+  final VoidCallback onPressed;
+  final Widget child;
+
+  const GlowFab({super.key, required this.onPressed, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Add',
+      child: Container(
+        width: 60,
+        height: 60,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFFA78BFA), Color(0xFF7C3AED)],
+          ),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+          boxShadow: [
+            BoxShadow(
+              color: FTColors.indigo.withValues(alpha: 0.5),
+              blurRadius: 24,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(22),
+            onTap: () {
+              HapticFeedback.lightImpact();
+              onPressed();
+            },
+            child: IconTheme(
+              data: const IconThemeData(color: Colors.white, size: 28),
+              child: Center(child: child),
             ),
           ),
         ),
