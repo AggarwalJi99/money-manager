@@ -1,6 +1,7 @@
 import 'app_theme.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:fl_chart/fl_chart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
 import 'notification_service.dart';
@@ -72,6 +73,73 @@ Widget billStatusPill(Bill bill) {
   );
 }
 
+Color vendorColor(String name) {
+  final n = name.toLowerCase();
+  const known = {
+    'airtel': Color(0xFFE40000),
+    'jio': Color(0xFF2D6CDF),
+    'cesc': Color(0xFFF59E0B),
+    'amazon': Color(0xFFFF9900),
+    'flipkart': Color(0xFF2874F0),
+    'netflix': Color(0xFFE50914),
+    'swiggy': Color(0xFFFC8019),
+    'zomato': Color(0xFFE23744),
+    'hotstar': Color(0xFF1F80E0),
+    'spotify': Color(0xFF1DB954),
+  };
+  for (final e in known.entries) {
+    if (n.contains(e.key)) return e.value;
+  }
+  const palette = [
+    Color(0xFF8B5CF6),
+    Color(0xFF34D399),
+    Color(0xFF60A5FA),
+    Color(0xFFFBBF24),
+    Color(0xFFF472B6),
+    Color(0xFF2DD4BF),
+  ];
+  var h = 0;
+  for (final c in n.codeUnits) {
+    h = (h * 31 + c) & 0x7fffffff;
+  }
+  return palette[h % palette.length];
+}
+
+Widget vendorTile(Bill bill, {double size = 46}) {
+  final raw = bill.vendor.trim().isEmpty ? bill.name.trim() : bill.vendor.trim();
+  final color = vendorColor(raw);
+  final initial =
+      raw.isEmpty ? '?' : String.fromCharCode(raw.runes.first).toUpperCase();
+  return Container(
+    width: size,
+    height: size,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(size * 0.3),
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [color.withValues(alpha: 0.30), color.withValues(alpha: 0.12)],
+      ),
+      border: Border.all(color: color.withValues(alpha: 0.35)),
+    ),
+    child: Text(
+      initial,
+      style: TextStyle(
+        color: color,
+        fontWeight: FontWeight.w800,
+        fontSize: size * 0.42,
+      ),
+    ),
+  );
+}
+
+String billDueLabel(Bill b) {
+  final d = b.dueDate;
+  final year = d.year == DateTime.now().year ? '' : ' ${d.year}';
+  return 'Due ${shortDate(d)}$year';
+}
+
 IconData categoryIcon(String c) {
   switch (c) {
     case 'Food':
@@ -129,7 +197,7 @@ Widget categoryRow(String category, double amount, double total) {
         Row(
           children: [
             iconTile(categoryIcon(category), color),
-            const SizedBox(width: 12),
+            const SizedBox(width: 24),
             Expanded(
               child: Text(
                 category,
@@ -301,6 +369,11 @@ class _HomeScreenState extends State<HomeScreen> {
   String searchQuery = '';
   String transactionFilter = 'All';
   bool hideBalance = false;
+
+  DateTime _selectedTransactionMonth = DateTime(
+    DateTime.now().year,
+    DateTime.now().month,
+  );
   int tabIndex = 0;
   int _tabDir = 1;
 
@@ -488,7 +561,52 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  void _changeTransactionMonth(int offset) {
+    final currentMonth = DateTime(
+      DateTime.now().year,
+      DateTime.now().month,
+    );
+
+    final nextMonth = DateTime(
+      _selectedTransactionMonth.year,
+      _selectedTransactionMonth.month + offset,
+    );
+
+    if (nextMonth.isAfter(currentMonth)) return;
+
+    setState(() {
+      _selectedTransactionMonth = nextMonth;
+    });
+  }
+
+  String _transactionMonthLabel() {
+    const months = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
+
+    return '${months[_selectedTransactionMonth.month - 1]} ${_selectedTransactionMonth.year}';
+  }
+
   List<Widget> _transactionSection({required bool full}) {
+    final displayTransactions = full
+        ? filteredTransactions.where((transaction) {
+            return transaction.date.year == _selectedTransactionMonth.year &&
+                transaction.date.month == _selectedTransactionMonth.month;
+          }).toList()
+        : filteredTransactions;
+
+
     return [
             if (!full) ...[Text(
               "Recent Transactions",
@@ -555,8 +673,46 @@ class _HomeScreenState extends State<HomeScreen> {
 
             const SizedBox(height: 15),
 
+            Row(
+              children: [
+                IconButton(
+                  onPressed: () => _changeTransactionMonth(-1),
+                  icon: const Icon(Icons.chevron_left),
+                  tooltip: 'Previous month',
+                ),
+                Expanded(
+                  child: Center(
+                    child: Text(
+                      _transactionMonthLabel(),
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  onPressed: DateTime(
+                            _selectedTransactionMonth.year,
+                            _selectedTransactionMonth.month + 1,
+                          ).isAfter(
+                            DateTime(
+                              DateTime.now().year,
+                              DateTime.now().month,
+                            ),
+                          )
+                      ? null
+                      : () => _changeTransactionMonth(1),
+                  icon: const Icon(Icons.chevron_right),
+                  tooltip: 'Next month',
+                ),
+              ],
+            ),
+
+            const SizedBox(height: 15),
+
             ],
-            if (filteredTransactions.isEmpty)
+            if (displayTransactions.isEmpty)
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(20),
@@ -569,8 +725,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               )
             else
-              ...filteredTransactions
-                  .take(full ? filteredTransactions.length : 5)
+              ...displayTransactions
+                  .take(full ? displayTransactions.length : 5)
                   .map(
                     (transaction) => Container(
                       margin: const EdgeInsets.only(bottom: 10),
@@ -579,7 +735,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Row(
                         children: [
                           transactionTile(transaction),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 24),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -841,6 +997,7 @@ else
 
             await saveBills();
           },
+          leading: vendorTile(bill, size: 40),
           title: Text(
             bill.name,
             style: const TextStyle(fontWeight: FontWeight.bold),
@@ -849,7 +1006,7 @@ else
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${bill.vendor.isEmpty ? '' : '${bill.vendor} • '}Due ${bill.dueDate.day}/${bill.dueDate.month}/${bill.dueDate.year}',
+                  '${bill.vendor.isEmpty ? '' : '${bill.vendor} • '}${billDueLabel(bill)}',
                 ),
                 const SizedBox(height: 4),
                 billStatusPill(bill),
@@ -937,6 +1094,442 @@ else
     });
   }
 
+
+  Widget _reportsTab() {
+    const categories = ['Food', 'Transport', 'Lifestyle', 'Bills'];
+
+    final selectedMonthTransactions = transactions.where((t) {
+      return t.date.year == _selectedTransactionMonth.year &&
+          t.date.month == _selectedTransactionMonth.month;
+    }).toList();
+
+    final income = selectedMonthTransactions
+        .where((t) => t.isIncome)
+        .fold<double>(0, (sum, t) => sum + t.amount);
+
+    final expenses = selectedMonthTransactions
+        .where((t) => !t.isIncome)
+        .fold<double>(0, (sum, t) => sum + t.amount);
+
+    final net = income - expenses;
+
+    final categoryAmounts = <String, double>{
+      for (final category in categories)
+        category: selectedMonthTransactions
+            .where((t) => !t.isIncome && t.category == category)
+            .fold<double>(0, (sum, t) => sum + t.amount),
+    };
+
+    final categoryTotal = categoryAmounts.values.fold<double>(
+      0,
+      (sum, amount) => sum + amount,
+    );
+
+        final maxBarValue = [
+      income,
+      expenses,
+      1.0,
+    ].reduce((a, b) => a > b ? a : b);
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 190),
+      children: [
+        GlassCard(
+          padding: const EdgeInsets.all(20),
+          borderRadius: BorderRadius.circular(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Selected Month',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Colors.white54,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Financial Summary',
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  IconButton(
+                    onPressed: () => _changeTransactionMonth(-1),
+                    icon: const Icon(Icons.chevron_left),
+                    tooltip: 'Previous month',
+                  ),
+                  Expanded(
+                    child: Center(
+                      child: Text(
+                        _transactionMonthLabel(),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: DateTime(
+                              _selectedTransactionMonth.year,
+                              _selectedTransactionMonth.month + 1,
+                            ).isAfter(
+                              DateTime(
+                                DateTime.now().year,
+                                DateTime.now().month,
+                              ),
+                            )
+                        ? null
+                        : () => _changeTransactionMonth(1),
+                    icon: const Icon(Icons.chevron_right),
+                    tooltip: 'Next month',
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: _reportStat(
+                      'Income',
+                      income,
+                      FTColors.income,
+                      Icons.arrow_downward_rounded,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _reportStat(
+                      'Expenses',
+                      expenses,
+                      FTColors.expense,
+                      Icons.arrow_upward_rounded,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              _reportStat(
+                'Net',
+                net,
+                net >= 0 ? FTColors.income : FTColors.expense,
+                net >= 0
+                    ? Icons.account_balance_wallet_outlined
+                    : Icons.warning_amber_rounded,
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 18),
+
+        GlassCard(
+          padding: const EdgeInsets.all(20),
+          borderRadius: BorderRadius.circular(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Spending by Category',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                categoryTotal == 0
+                    ? 'No expenses recorded this month'
+                    : 'Where your money is going',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Colors.white54,
+                ),
+              ),
+              const SizedBox(height: 18),
+              if (categoryTotal == 0)
+                const SizedBox(
+                  height: 180,
+                  child: Center(
+                    child: Text(
+                      'Add some expenses to see your chart.',
+                      style: TextStyle(color: Colors.white54),
+                    ),
+                  ),
+                )
+              else
+                SizedBox(
+                  height: 210,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        flex: 5,
+                        child: PieChart(
+                          PieChartData(
+                            centerSpaceRadius: 44,
+                            sectionsSpace: 3,
+                            sections: [
+                              for (final category in categories)
+                                if (categoryAmounts[category]! > 0)
+                                  PieChartSectionData(
+                                    value: categoryAmounts[category]!,
+                                    title: '',
+                                    radius: 38,
+                                    color: categoryTint(category),
+                                  ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 24),
+                      Expanded(
+                        flex: 4,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            for (final category in categories)
+                              if (categoryAmounts[category]! > 0)
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 5),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 9,
+                                        height: 9,
+                                        decoration: BoxDecoration(
+                                          color: categoryTint(category),
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          category,
+                                          style: const TextStyle(fontSize: 12),
+                                        ),
+                                      ),
+                                      Text(
+                                        '₹${categoryAmounts[category]!.toStringAsFixed(0)}',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 18),
+
+        GlassCard(
+          padding: const EdgeInsets.all(20),
+          borderRadius: BorderRadius.circular(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Income vs Expenses',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _transactionMonthLabel(),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.white54,
+                ),
+              ),
+              const SizedBox(height: 18),
+              SizedBox(
+                height: 210,
+                child: BarChart(
+                  BarChartData(
+                    maxY: maxBarValue * 1.25,
+                    minY: 0,
+                    borderData: FlBorderData(show: false),
+                    gridData: FlGridData(
+                      show: true,
+                      drawVerticalLine: false,
+                      horizontalInterval: maxBarValue / 4,
+                      getDrawingHorizontalLine: (value) {
+                        return FlLine(
+                          color: Colors.white.withValues(alpha: 0.08),
+                          strokeWidth: 1,
+                        );
+                      },
+                    ),
+                    titlesData: FlTitlesData(
+                      topTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      rightTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      leftTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          reservedSize: 42,
+                          interval: maxBarValue / 4,
+                          getTitlesWidget: (value, meta) {
+                            return Text(
+                              '₹${value.toStringAsFixed(0)}',
+                              style: const TextStyle(
+                                fontSize: 9,
+                                color: Colors.white38,
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                      bottomTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          reservedSize: 28,
+                          getTitlesWidget: (value, meta) {
+                            final label = value.toInt() == 0
+                                ? 'Income'
+                                : value.toInt() == 1
+                                    ? 'Expenses'
+                                    : '';
+                            return Text(
+                              label,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Colors.white60,
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                    barGroups: [
+                      BarChartGroupData(
+                        x: 0,
+                        barRods: [
+                          BarChartRodData(
+                            toY: income,
+                            width: 34,
+                            borderRadius: BorderRadius.circular(8),
+                            color: FTColors.income,
+                          ),
+                        ],
+                      ),
+                      BarChartGroupData(
+                        x: 1,
+                        barRods: [
+                          BarChartRodData(
+                            toY: expenses,
+                            width: 34,
+                            borderRadius: BorderRadius.circular(8),
+                            color: FTColors.expense,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 18),
+
+        GlassCard(
+          padding: const EdgeInsets.all(20),
+          borderRadius: BorderRadius.circular(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Category Breakdown',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 14),
+              for (final category in categories)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: categoryRow(
+                    category,
+                    categoryAmounts[category]!,
+                    categoryTotal,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _reportStat(
+    String label,
+    double amount,
+    Color color,
+    IconData icon,
+  ) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: color.withValues(alpha: 0.22),
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: color),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: color,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '₹${amount.toStringAsFixed(2)}',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _tabBody() {
     switch (tabIndex) {
       case 1:
@@ -954,12 +1547,7 @@ else
           embedded: true,
         );
       case 3:
-        return comingSoonTab(
-          Icons.insights_outlined,
-          'Reports',
-          'Charts and spending analytics will live here.',
-          ['Income vs expenses', 'Spending by category', 'Monthly trends'],
-        );
+        return _reportsTab();
       default:
         return comingSoonTab(
           Icons.settings_outlined,
@@ -1106,52 +1694,148 @@ class BillsScreen extends StatefulWidget {
 }
 
 class _BillsScreenState extends State<BillsScreen> {
+  String _filter = 'All';
+
+  Widget _summaryStat(String label, String value, String sub, Color color) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(fontSize: 12, color: Colors.white54),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.bold,
+            color: color,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          sub,
+          style: const TextStyle(fontSize: 12, color: Colors.white54),
+        ),
+      ],
+    );
+  }
+
+  Widget _filterChip(String f) {
+    final selected = _filter == f;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: ChoiceChip(
+        label: Text(f),
+        showCheckmark: false,
+        labelStyle: TextStyle(
+          color: selected ? Colors.white : Colors.white70,
+          fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+        ),
+        shape: const StadiumBorder(),
+        selectedColor: FTColors.indigo.withValues(alpha: 0.35),
+        backgroundColor: Colors.white.withValues(alpha: 0.05),
+        side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+        selected: selected,
+        onSelected: (_) => setState(() => _filter = f),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final unpaidBills = widget.bills.where((bill) => !bill.isPaid).toList();
-    final paidBills = widget.bills.where((bill) => bill.isPaid).toList();
+    final unpaid = widget.bills.where((b) => !b.isPaid).toList()
+      ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
+    final paid = widget.bills.where((b) => b.isPaid).toList()
+      ..sort((a, b) => b.dueDate.compareTo(a.dueDate));
+    List<Bill> byStatus(String st) =>
+        unpaid.where((b) => getBillStatus(b) == st).toList();
+    final overdue = byStatus('Overdue');
+    final toPay = unpaid.fold<double>(0, (sum, b) => sum + b.amount);
+    final overdueTotal = overdue.fold<double>(0, (sum, b) => sum + b.amount);
 
+    final cards = <Widget>[];
+    if (_filter == 'All') {
+      cards.addAll(unpaid.map((b) => _billCard(context, b)));
+      if (unpaid.isNotEmpty && paid.isNotEmpty) {
+        cards.add(const Padding(
+          padding: EdgeInsets.fromLTRB(4, 14, 0, 10),
+          child: Text(
+            'Paid',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Colors.white54,
+            ),
+          ),
+        ));
+      }
+      cards.addAll(paid.map((b) => _billCard(context, b)));
+    } else {
+      final shown = _filter == 'Paid' ? paid : byStatus(_filter);
+      cards.addAll(shown.map((b) => _billCard(context, b)));
+    }
+    if (cards.isEmpty) {
+      cards.add(Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(24),
+        decoration: glassRowDecoration(18),
+        child: Center(
+          child: Text(
+            _filter == 'All' ? 'No bills yet' : 'No bills in "$_filter"',
+            style: const TextStyle(color: Colors.white54),
+          ),
+        ),
+      ));
+    }
     final page = ListView(
-        padding: EdgeInsets.fromLTRB(20, 20, 20, widget.embedded ? 170 : 20),
-        children: [
-          const Text(
-            'Unpaid Bills',
-            style: TextStyle(
-              fontSize: 21,
-              fontWeight: FontWeight.bold,
-            ),
+      padding: EdgeInsets.fromLTRB(20, 20, 20, widget.embedded ? 170 : 20),
+      children: [
+        GlassCard(
+          padding: const EdgeInsets.all(18),
+          borderRadius: BorderRadius.circular(24),
+          child: Row(
+            children: [
+              Expanded(
+                child: _summaryStat(
+                  'To pay',
+                  '₹${toPay.toStringAsFixed(0)}',
+                  '${unpaid.length} unpaid',
+                  Colors.white,
+                ),
+              ),
+              Container(
+                width: 1,
+                height: 52,
+                color: Colors.white.withValues(alpha: 0.10),
+              ),
+              const SizedBox(width: 18),
+              Expanded(
+                child: _summaryStat(
+                  'Overdue',
+                  '₹${overdueTotal.toStringAsFixed(0)}',
+                  overdue.isEmpty ? 'All clear' : '${overdue.length} overdue',
+                  overdue.isEmpty ? FTColors.income : FTColors.expense,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 12),
-          if (unpaidBills.isEmpty)
-            const Text(
-              'No unpaid bills',
-              style: TextStyle(color: Colors.white60),
-            )
-          else
-            ...unpaidBills.map(
-              (bill) => _billCard(context, bill),
-            ),
-          const SizedBox(height: 28),
-          const Text(
-            'Paid Bills',
-            style: TextStyle(
-              fontSize: 21,
-              fontWeight: FontWeight.bold,
-            ),
+        ),
+        const SizedBox(height: 16),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final f in ['All', 'Overdue', 'Due Today', 'Upcoming', 'Paid'])
+                _filterChip(f),
+            ],
           ),
-          const SizedBox(height: 12),
-          if (paidBills.isEmpty)
-            const Text(
-              'No paid bills',
-              style: TextStyle(color: Colors.white60),
-            )
-          else
-            ...paidBills.map(
-              (bill) => _billCard(context, bill),
-            ),
-        ],
-      );
+        ),
+        const SizedBox(height: 16),
+        ...cards,
+      ],
+    );
     if (widget.embedded) return page;
     return AuroraScaffold(
       appBar: AppBar(title: const Text('Bills')),
@@ -1159,14 +1843,55 @@ class _BillsScreenState extends State<BillsScreen> {
     );
   }
 
+  Widget _billRow(Bill bill, Widget menu) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 14, 4, 14),
+      child: Row(
+        children: [
+          vendorTile(bill),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  bill.name,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${bill.vendor.isEmpty ? '' : '${bill.vendor} • '}${billDueLabel(bill)}',
+                  style: const TextStyle(fontSize: 12, color: Colors.white54),
+                ),
+                const SizedBox(height: 8),
+                billStatusPill(bill),
+              ],
+            ),
+          ),
+          Text(
+            '₹${bill.amount.toStringAsFixed(0)}',
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+          ),
+          menu,
+        ],
+      ),
+    );
+  }
+
   Widget _billCard(BuildContext context, Bill bill) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(16),
-      decoration: glassRowDecoration(16),
-      child: ListTile(
-        contentPadding: EdgeInsets.zero,
-        onTap: () async {
+    return Opacity(
+      opacity: bill.isPaid ? 0.75 : 1,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        decoration: glassRowDecoration(20),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: () async {
           final updatedBill = await Navigator.push<Bill>(
             context,
             MaterialPageRoute(
@@ -1185,30 +1910,24 @@ class _BillsScreenState extends State<BillsScreen> {
 
           await widget.onBillsChanged();
         },
-        title: Text(
-          bill.name,
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
-        subtitle: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${bill.vendor.isEmpty ? '' : '${bill.vendor} • '}Due ${bill.dueDate.day}/${bill.dueDate.month}/${bill.dueDate.year}',
+            child: _billRow(
+              bill,
+              PopupMenuButton<String>(
+                icon: const Icon(Icons.more_vert, color: Colors.white54),
+                color: const Color(0xFF1B1836),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
                 ),
-                const SizedBox(height: 4),
-                billStatusPill(bill),
-              ],
-            ),
-            trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '₹${bill.amount.toStringAsFixed(0)}',
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            IconButton(
-              icon: const Icon(Icons.delete_outline),
-              onPressed: () async {
+                itemBuilder: (context) => const [
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: Text(
+                      'Delete',
+                      style: TextStyle(color: FTColors.expense),
+                    ),
+                  ),
+                ],
+                onSelected: (value) async {
                 final confirmed = await showDialog<bool>(
                   context: context,
                   builder: (context) => AlertDialog(
@@ -1239,9 +1958,10 @@ class _BillsScreenState extends State<BillsScreen> {
                 });
 
                 await widget.onBillsChanged();
-              },
+                },
+              ),
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -1560,6 +2280,23 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   String? _receiptPath;
   String? _receiptData;
 
+  DateTime _transactionDate = DateTime.now();
+
+  Future<void> _selectTransactionDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _transactionDate,
+      firstDate: DateTime(2000),
+      lastDate: DateTime.now(),
+    );
+
+    if (picked != null && mounted) {
+      setState(() {
+        _transactionDate = picked;
+      });
+    }
+  }
+
   Future<void> _pickReceipt() async {
     final picked = await ImagePicker().pickImage(
       source: ImageSource.gallery,
@@ -1594,7 +2331,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       amount: amount,
       category: category,
       note: noteController.text.trim(),
-      date: DateTime.now(),
+      date: _transactionDate,
       receiptPath: _receiptPath,
       receiptData: _receiptData,
     );
@@ -1714,7 +2451,34 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
               ),
             ),
 
-            const SizedBox(height: 35),
+            const SizedBox(height: 25),
+
+            Text(
+              'Date',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+
+            const SizedBox(height: 10),
+
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(
+                  color: Theme.of(context).colorScheme.outline,
+                ),
+              ),
+              title: Text(
+                '${_transactionDate.day}/${_transactionDate.month}/${_transactionDate.year}',
+              ),
+              leading: const Icon(Icons.calendar_today_outlined),
+              trailing: OutlinedButton(
+                onPressed: _selectTransactionDate,
+                child: const Text('Change'),
+              ),
+            ),
+
+            const SizedBox(height: 25),
 
             Text(
               'Receipt',
