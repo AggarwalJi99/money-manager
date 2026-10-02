@@ -73,7 +73,71 @@ Widget billStatusPill(Bill bill) {
   );
 }
 
-Color vendorColor(String name) {
+const _vendorRules = <(List<String>, IconData, Color)>[
+  (['electric', 'cesc', 'bses', 'power'], Icons.bolt, Color(0xFFF59E0B)),
+  (
+    ['recharge', 'airtel', 'jio', 'vodafone', 'bsnl', 'mobile', 'prepaid', 'postpaid'],
+    Icons.smartphone,
+    Color(0xFF60A5FA),
+  ),
+  (
+    ['wifi', 'wi-fi', 'broadband', 'internet', 'fiber'],
+    Icons.wifi,
+    Color(0xFF2DD4BF),
+  ),
+  (['dth', 'tata sky', 'cable', 'tv'], Icons.tv_outlined, Color(0xFF8B5CF6)),
+  (['water'], Icons.water_drop_outlined, Color(0xFF38BDF8)),
+  (
+    ['gas', 'lpg', 'cylinder'],
+    Icons.local_fire_department_outlined,
+    Color(0xFFFB923C),
+  ),
+  (['rent', 'house', 'maintenance'], Icons.home_outlined, Color(0xFF34D399)),
+  (['insurance', 'lic', 'premium'], Icons.shield_outlined, Color(0xFF60A5FA)),
+  (
+    ['emi', 'loan', 'credit'],
+    Icons.account_balance_outlined,
+    Color(0xFFA78BFA),
+  ),
+  (
+    ['netflix', 'hotstar', 'prime', 'spotify', 'youtube', 'disney', 'subscription'],
+    Icons.play_circle_outline,
+    Color(0xFFF472B6),
+  ),
+  (
+    ['swiggy', 'zomato', 'food', 'dining'],
+    Icons.restaurant_outlined,
+    Color(0xFFFC8019),
+  ),
+  (
+    ['amazon', 'flipkart', 'myntra', 'meesho', 'zudio', 'cloth', 'shop'],
+    Icons.shopping_bag_outlined,
+    Color(0xFFF472B6),
+  ),
+  (
+    ['parcel', 'percel', 'courier', 'delivery'],
+    Icons.inventory_2_outlined,
+    Color(0xFFFBBF24),
+  ),
+  (['gym', 'fitness'], Icons.fitness_center_outlined, Color(0xFF34D399)),
+  (
+    ['school', 'tuition', 'college', 'fees'],
+    Icons.school_outlined,
+    Color(0xFF60A5FA),
+  ),
+];
+
+(IconData, Color)? vendorKind(String text) {
+  final t = text.toLowerCase();
+  for (final r in _vendorRules) {
+    for (final k in r.$1) {
+      if (RegExp(r'\b' + RegExp.escape(k)).hasMatch(t)) return (r.$2, r.$3);
+    }
+  }
+  return null;
+}
+
+Color vendorColor(String name, [Color? fallback]) {
   final n = name.toLowerCase();
   const known = {
     'airtel': Color(0xFFE40000),
@@ -90,6 +154,7 @@ Color vendorColor(String name) {
   for (final e in known.entries) {
     if (n.contains(e.key)) return e.value;
   }
+  if (fallback != null) return fallback;
   const palette = [
     Color(0xFF8B5CF6),
     Color(0xFF34D399),
@@ -107,29 +172,65 @@ Color vendorColor(String name) {
 
 Widget vendorTile(Bill bill, {double size = 46}) {
   final raw = bill.vendor.trim().isEmpty ? bill.name.trim() : bill.vendor.trim();
-  final color = vendorColor(raw);
+  final text = '${bill.vendor} ${bill.name}';
+  final kind = vendorKind(text);
+  final color = vendorColor(text, kind?.$2);
   final initial =
       raw.isEmpty ? '?' : String.fromCharCode(raw.runes.first).toUpperCase();
+  final radius = size * 0.32;
   return Container(
     width: size,
     height: size,
-    alignment: Alignment.center,
     decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(size * 0.3),
+      borderRadius: BorderRadius.circular(radius),
       gradient: LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [color.withValues(alpha: 0.30), color.withValues(alpha: 0.12)],
+        colors: [color.withValues(alpha: 0.34), color.withValues(alpha: 0.10)],
       ),
-      border: Border.all(color: color.withValues(alpha: 0.35)),
+      border: Border.all(color: color.withValues(alpha: 0.38)),
+      boxShadow: [
+        BoxShadow(
+          color: color.withValues(alpha: 0.18),
+          blurRadius: 12,
+          spreadRadius: -2,
+        ),
+      ],
     ),
-    child: Text(
-      initial,
-      style: TextStyle(
-        color: color,
-        fontWeight: FontWeight.w800,
-        fontSize: size * 0.42,
-      ),
+    child: Stack(
+      alignment: Alignment.center,
+      children: [
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: size * 0.45,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(radius)),
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.white.withValues(alpha: 0.14),
+                  Colors.white.withValues(alpha: 0),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (kind != null)
+          Icon(kind.$1, color: color, size: size * 0.5)
+        else
+          Text(
+            initial,
+            style: TextStyle(
+              color: color,
+              fontWeight: FontWeight.w800,
+              fontSize: size * 0.42,
+            ),
+          ),
+      ],
     ),
   );
 }
