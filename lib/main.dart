@@ -170,69 +170,81 @@ Color vendorColor(String name, [Color? fallback]) {
   return palette[h % palette.length];
 }
 
+
+String? vendorLogoAsset(String text) {
+  final t = text.toLowerCase();
+
+  final rules = <(List<String>, String)>[
+    (['cesc'], 'assets/vendors/cesc.png'),
+    (['airtel'], 'assets/vendors/airtel.png'),
+    (['jio'], 'assets/vendors/jio.png'),
+    (['flipkart'], 'assets/vendors/flipkart.png'),
+    (['amazon', 'amozon'], 'assets/vendors/amozon.png'),
+    (['meesho'], 'assets/vendors/meesho.png'),
+    (['netflix'], 'assets/vendors/netflix.png'),
+    (['spotify'], 'assets/vendors/spotify.png'),
+    (['prime'], 'assets/vendors/prime.png'),
+      (['zudio'], 'assets/vendors/zudio.png'),
+  ];
+
+  for (final rule in rules) {
+    for (final keyword in rule.$1) {
+      if (RegExp(r'\b' + RegExp.escape(keyword) + r'\b').hasMatch(t)) {
+        return rule.$2;
+      }
+    }
+  }
+
+  return null;
+}
+
+const _filledLogos = {'airtel', 'amozon', 'flipkart'};
+
 Widget vendorTile(Bill bill, {double size = 46}) {
   final raw = bill.vendor.trim().isEmpty ? bill.name.trim() : bill.vendor.trim();
   final text = '${bill.vendor} ${bill.name}';
   final kind = vendorKind(text);
+  final logoAsset = vendorLogoAsset(text);
   final color = vendorColor(text, kind?.$2);
   final initial =
       raw.isEmpty ? '?' : String.fromCharCode(raw.runes.first).toUpperCase();
-  final radius = size * 0.32;
-  return Container(
-    width: size,
-    height: size,
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(radius),
-      gradient: LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [color.withValues(alpha: 0.34), color.withValues(alpha: 0.10)],
+  final fallback = kind != null
+      ? Icon(kind.$1, color: color, size: size * 0.46)
+      : Text(
+          initial,
+          style: TextStyle(
+            color: color,
+            fontWeight: FontWeight.w800,
+            fontSize: size * 0.4,
+          ),
+        );
+  Widget glyph = fallback;
+  if (logoAsset != null) {
+    final filled = _filledLogos.any(logoAsset.contains);
+    glyph = Padding(
+      padding: EdgeInsets.all(filled ? size * 0.04 : size * 0.17),
+      child: ClipOval(
+        child: Image.asset(
+          logoAsset,
+          fit: filled ? BoxFit.cover : BoxFit.contain,
+          width: size,
+          height: size,
+          cacheWidth: (size * 3).round(),
+          filterQuality: FilterQuality.medium,
+          errorBuilder: (context, error, stackTrace) => Center(child: fallback),
+        ),
       ),
-      border: Border.all(color: color.withValues(alpha: 0.38)),
-      boxShadow: [
-        BoxShadow(
-          color: color.withValues(alpha: 0.18),
-          blurRadius: 12,
-          spreadRadius: -2,
-        ),
-      ],
-    ),
-    child: Stack(
-      alignment: Alignment.center,
-      children: [
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          height: size * 0.45,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.vertical(top: Radius.circular(radius)),
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.white.withValues(alpha: 0.14),
-                  Colors.white.withValues(alpha: 0),
-                ],
-              ),
-            ),
-          ),
-        ),
-        if (kind != null)
-          Icon(kind.$1, color: color, size: size * 0.5)
-        else
-          Text(
-            initial,
-            style: TextStyle(
-              color: color,
-              fontWeight: FontWeight.w800,
-              fontSize: size * 0.42,
-            ),
-          ),
-      ],
-    ),
-  );
+    );
+  }
+  return GlassCircle(size: size, glow: color, child: glyph);
+}
+
+List<Transaction> sortedByDate(List<Transaction> list) {
+  final order = {for (var i = 0; i < list.length; i++) list[i]: i};
+  return [...list]..sort((a, b) {
+    final c = b.date.compareTo(a.date);
+    return c != 0 ? c : order[a]!.compareTo(order[b]!);
+  });
 }
 
 String billDueLabel(Bill b) {
@@ -699,137 +711,8 @@ class _HomeScreenState extends State<HomeScreen> {
     return '${months[_selectedTransactionMonth.month - 1]} ${_selectedTransactionMonth.year}';
   }
 
-  List<Widget> _transactionSection({required bool full}) {
-    final displayTransactions = full
-        ? filteredTransactions.where((transaction) {
-            return transaction.date.year == _selectedTransactionMonth.year &&
-                transaction.date.month == _selectedTransactionMonth.month;
-          }).toList()
-        : filteredTransactions;
-
-
-    return [
-            if (!full) ...[Text(
-              "Recent Transactions",
-              style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold),
-            ),
-
-            const SizedBox(height: 15),
-
-            ],
-            if (full) ...[TextField(
-              onChanged: (value) {
-                setState(() {
-                  searchQuery = value;
-                });
-              },
-              style: const TextStyle(color: Colors.white),
-              decoration: InputDecoration(
-                hintText: 'Search transactions...',
-                hintStyle: const TextStyle(color: Colors.white54),
-                prefixIcon: const Icon(Icons.search, color: Colors.white54),
-                filled: true,
-                fillColor: Colors.white.withValues(alpha: 0.06),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide.none,
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 12),
-
-            Row(
-              children: [
-                for (final filter in ['All', 'Income', 'Expense'])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: Text(filter),
-                      showCheckmark: false,
-                      labelStyle: TextStyle(
-                        color: transactionFilter == filter
-                            ? Colors.white
-                            : Colors.white70,
-                        fontWeight: transactionFilter == filter
-                            ? FontWeight.w600
-                            : FontWeight.normal,
-                      ),
-                      shape: const StadiumBorder(),
-                      selectedColor: FTColors.indigo.withValues(alpha: 0.35),
-                      backgroundColor: Colors.white.withValues(alpha: 0.05),
-                      side: BorderSide(
-                        color: Colors.white.withValues(alpha: 0.12),
-                      ),
-                      selected: transactionFilter == filter,
-                      onSelected: (_) {
-                        setState(() {
-                          transactionFilter = filter;
-                        });
-                      },
-                    ),
-                  ),
-              ],
-            ),
-
-            const SizedBox(height: 15),
-
-            Row(
-              children: [
-                IconButton(
-                  onPressed: () => _changeTransactionMonth(-1),
-                  icon: const Icon(Icons.chevron_left),
-                  tooltip: 'Previous month',
-                ),
-                Expanded(
-                  child: Center(
-                    child: Text(
-                      _transactionMonthLabel(),
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ),
-                IconButton(
-                  onPressed: DateTime(
-                            _selectedTransactionMonth.year,
-                            _selectedTransactionMonth.month + 1,
-                          ).isAfter(
-                            DateTime(
-                              DateTime.now().year,
-                              DateTime.now().month,
-                            ),
-                          )
-                      ? null
-                      : () => _changeTransactionMonth(1),
-                  icon: const Icon(Icons.chevron_right),
-                  tooltip: 'Next month',
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 15),
-
-            ],
-            if (displayTransactions.isEmpty)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(20),
-                decoration: glassRowDecoration(18),
-                child: const Center(
-                  child: Text(
-                    'No transactions yet',
-                    style: TextStyle(color: Colors.white54),
-                  ),
-                ),
-              )
-            else
-              ...displayTransactions
-                  .take(full ? displayTransactions.length : 5)
-                  .map(
-                    (transaction) => Container(
+  Widget _transactionRow(Transaction transaction) {
+    return Container(
                       margin: const EdgeInsets.only(bottom: 10),
                       padding: const EdgeInsets.all(16),
                       decoration: glassRowDecoration(16),
@@ -911,6 +794,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       style: TextButton.styleFrom(
                                         padding: EdgeInsets.zero,
                                         minimumSize: const Size(0, 32),
+                                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                         foregroundColor: FTColors.violet,
                                       ),
                                       icon: const Icon(
@@ -938,8 +822,209 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ],
                       ),
+                    );
+  }
+
+  Widget _dayHeader(DateTime d, double net) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final yesterday = DateTime(now.year, now.month, now.day - 1);
+    final label = d == today
+        ? 'Today'
+        : d == yesterday
+            ? 'Yesterday'
+            : shortDate(d);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 8, 4, 10),
+      child: Row(
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Colors.white60,
+            ),
+          ),
+          const Spacer(),
+          Text(
+            '${net < 0 ? '-' : '+'}₹${net.abs().toStringAsFixed(2)}',
+            style: const TextStyle(fontSize: 13, color: Colors.white54),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _groupedRows(List<Transaction> list) {
+    DateTime dayOf(Transaction t) =>
+        DateTime(t.date.year, t.date.month, t.date.day);
+    final out = <Widget>[];
+    DateTime? current;
+    for (final t in list) {
+      final d = dayOf(t);
+      if (current == null || d != current) {
+        current = d;
+        final net = list
+            .where((x) => dayOf(x) == d)
+            .fold<double>(0, (sum, x) => sum + (x.isIncome ? x.amount : -x.amount));
+        out.add(_dayHeader(d, net));
+      }
+      out.add(_transactionRow(t));
+    }
+    return out;
+  }
+
+  Widget _monthSwitcher({bool glass = true}) {
+    final now = DateTime.now();
+    final atCurrent = _selectedTransactionMonth.year == now.year &&
+        _selectedTransactionMonth.month == now.month;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      decoration: glass ? glassRowDecoration(26) : null,
+      child: Row(
+        children: [
+          IconButton(
+            onPressed: () => _changeTransactionMonth(-1),
+            icon: const Icon(Icons.chevron_left),
+            tooltip: 'Previous month',
+          ),
+          Expanded(
+            child: Center(
+              child: Text(
+                _transactionMonthLabel(),
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            onPressed: atCurrent ? null : () => _changeTransactionMonth(1),
+            icon: const Icon(Icons.chevron_right),
+            tooltip: 'Next month',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _typeSegmented() {
+    const options = ['All', 'Income', 'Expense'];
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: glassRowDecoration(22),
+      child: Row(
+        children: [
+          for (final o in options)
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => setState(() => transactionFilter = o),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18),
+                    color: transactionFilter == o
+                        ? FTColors.indigo.withValues(alpha: 0.40)
+                        : Colors.transparent,
+                    border: Border.all(
+                      color: Colors.white.withValues(
+                        alpha: transactionFilter == o ? 0.18 : 0,
+                      ),
                     ),
                   ),
+                  child: Center(
+                    child: Text(
+                      o,
+                      style: TextStyle(
+                        fontWeight: transactionFilter == o
+                            ? FontWeight.w600
+                            : FontWeight.normal,
+                        color: transactionFilter == o
+                            ? Colors.white
+                            : Colors.white70,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _transactionSection({required bool full}) {
+    final unsortedTransactions = full
+        ? filteredTransactions.where((transaction) {
+            return transaction.date.year == _selectedTransactionMonth.year &&
+                transaction.date.month == _selectedTransactionMonth.month;
+          }).toList()
+        : filteredTransactions;
+    final displayTransactions = sortedByDate(unsortedTransactions);
+
+
+    return [
+            if (!full) ...[Text(
+              "Recent Transactions",
+              style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold),
+            ),
+
+            const SizedBox(height: 15),
+
+            ],
+            if (full) ...[TextField(
+              onChanged: (value) {
+                setState(() {
+                  searchQuery = value;
+                });
+              },
+              style: const TextStyle(color: Colors.white),
+              decoration: InputDecoration(
+                hintText: 'Search transactions...',
+                hintStyle: const TextStyle(color: Colors.white54),
+                prefixIcon: const Icon(Icons.search, color: Colors.white54),
+                filled: true,
+                fillColor: Colors.white.withValues(alpha: 0.06),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 12),
+
+            _typeSegmented(),
+
+            const SizedBox(height: 15),
+
+            _monthSwitcher(),
+
+            const SizedBox(height: 15),
+
+            ],
+            if (displayTransactions.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(20),
+                decoration: glassRowDecoration(18),
+                child: Center(
+                  child: Text(
+                    full
+                        ? 'No transactions in ${_transactionMonthLabel()}'
+                        : 'No transactions yet',
+                    style: const TextStyle(color: Colors.white54),
+                  ),
+                ),
+              )
+            else if (!full)
+              ...displayTransactions.take(5).map(_transactionRow)
+            else
+              ..._groupedRows(displayTransactions),
             if (!full && filteredTransactions.length > 5)
               Align(
                 alignment: Alignment.centerRight,
@@ -1257,41 +1342,7 @@ else
                 ),
               ),
               const SizedBox(height: 14),
-              Row(
-                children: [
-                  IconButton(
-                    onPressed: () => _changeTransactionMonth(-1),
-                    icon: const Icon(Icons.chevron_left),
-                    tooltip: 'Previous month',
-                  ),
-                  Expanded(
-                    child: Center(
-                      child: Text(
-                        _transactionMonthLabel(),
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: DateTime(
-                              _selectedTransactionMonth.year,
-                              _selectedTransactionMonth.month + 1,
-                            ).isAfter(
-                              DateTime(
-                                DateTime.now().year,
-                                DateTime.now().month,
-                              ),
-                            )
-                        ? null
-                        : () => _changeTransactionMonth(1),
-                    icon: const Icon(Icons.chevron_right),
-                    tooltip: 'Next month',
-                  ),
-                ],
-              ),
+              _monthSwitcher(glass: false),
               const SizedBox(height: 10),
               Row(
                 children: [

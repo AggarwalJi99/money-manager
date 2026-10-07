@@ -420,3 +420,83 @@ class _RingPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _RingPainter old) => true;
 }
+
+class GlassCircle extends StatelessWidget {
+  final double size;
+  final Color glow;
+  final Widget child;
+
+  const GlassCircle({
+    super.key,
+    required this.size,
+    required this.glow,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            color: glow.withValues(alpha: 0.30),
+            blurRadius: size * 0.5,
+            spreadRadius: -size * 0.1,
+          ),
+        ],
+      ),
+      child: CustomPaint(
+        foregroundPainter: _RingPainter(
+          BorderRadius.circular(size / 2),
+          [
+            Colors.white.withValues(alpha: 0.38),
+            Colors.white.withValues(alpha: 0.04),
+            glow.withValues(alpha: 0.45),
+          ],
+        ),
+        child: ClipOval(
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: Alignment(-0.35, -0.5),
+                    radius: 1.15,
+                    colors: [Color(0xFF2B2748), Color(0xFF0C0B15)],
+                  ),
+                ),
+                child: SizedBox.expand(),
+              ),
+              Positioned(
+                top: 0,
+                left: size * 0.15,
+                right: size * 0.15,
+                height: size * 0.4,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.vertical(
+                      bottom: Radius.circular(size),
+                    ),
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.white.withValues(alpha: 0.12),
+                        Colors.white.withValues(alpha: 0),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              child,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
