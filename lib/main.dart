@@ -247,6 +247,22 @@ List<Transaction> sortedByDate(List<Transaction> list) {
   });
 }
 
+String monthShortName(int month) {
+  const m = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+  return m[(month - 1) % 12];
+}
+
+String monthYearLabel(DateTime d) {
+  const m = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December',
+  ];
+  return '${m[(d.month - 1) % 12]} ${d.year}';
+}
+
 String billDueLabel(Bill b) {
   final d = b.dueDate;
   final year = d.year == DateTime.now().year ? '' : ' ${d.year}';
@@ -1097,6 +1113,130 @@ class _HomeScreenState extends State<HomeScreen> {
                     );
   }
 
+  double _monthTotal(bool income, DateTime month) {
+    var total = 0.0;
+    for (final t in transactions) {
+      if (t.isIncome == income &&
+          t.date.year == month.year &&
+          t.date.month == month.month) {
+        total += t.amount;
+      }
+    }
+    return total;
+  }
+
+  Widget _overviewTile({
+    required String label,
+    required double amount,
+    required double previous,
+    required bool income,
+    required String prevLabel,
+  }) {
+    final color = income ? FTColors.income : FTColors.expense;
+    String delta;
+    var deltaColor = Colors.white54;
+    if (previous <= 0) {
+      delta = 'No data for $prevLabel';
+    } else {
+      final pct = (amount - previous) / previous * 100;
+      delta = '${pct >= 0 ? '+' : ''}${pct.toStringAsFixed(1)}% vs $prevLabel';
+      if (pct > 0.05) deltaColor = income ? FTColors.income : FTColors.expense;
+      if (pct < -0.05) deltaColor = income ? FTColors.expense : FTColors.income;
+    }
+    return GlassCard(
+      blur: false,
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          GlassCircle(
+            size: 40,
+            glow: color,
+            child: Icon(
+              income ? Icons.arrow_downward : Icons.arrow_upward,
+              color: color,
+              size: 20,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 13, color: Colors.white54),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            hideBalance ? '₹ ••••' : '₹${amount.toStringAsFixed(2)}',
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 4),
+          Text(delta, style: TextStyle(fontSize: 12, color: deltaColor)),
+        ],
+      ),
+    );
+  }
+
+  Widget _overviewSection() {
+    final now = DateTime.now();
+    final prev = DateTime(now.year, now.month - 1);
+    final prevLabel = monthShortName(prev.month);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Text(
+              'Overview',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            ),
+            const Spacer(),
+            GestureDetector(
+              onTap: () => _selectTab(3),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: glassRowDecoration(18),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Reports',
+                      style: TextStyle(fontSize: 12, color: Colors.white70),
+                    ),
+                    SizedBox(width: 4),
+                    Icon(Icons.chevron_right, size: 16, color: Colors.white54),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: _overviewTile(
+                label: 'Income',
+                amount: monthlyIncome,
+                previous: _monthTotal(true, prev),
+                income: true,
+                prevLabel: prevLabel,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _overviewTile(
+                label: 'Expenses',
+                amount: monthlyExpenses,
+                previous: _monthTotal(false, prev),
+                income: false,
+                prevLabel: prevLabel,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
   Widget _dayHeader(DateTime d, double net) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
@@ -1334,6 +1474,57 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'This Month',
+                        style: TextStyle(fontSize: 14, color: Colors.white54),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        'Cashflow',
+                        style: TextStyle(
+                          fontSize: 32,
+                          fontWeight: FontWeight.bold,
+                          height: 1.1,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 9,
+                  ),
+                  decoration: glassRowDecoration(20),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        monthYearLabel(DateTime.now()),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      const Icon(
+                        Icons.calendar_today_outlined,
+                        size: 14,
+                        color: Colors.white54,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
             GlassCard(
               padding: const EdgeInsets.all(22),
               borderRadius: BorderRadius.circular(28),
@@ -1372,32 +1563,12 @@ class _HomeScreenState extends State<HomeScreen> {
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  const SizedBox(height: 18),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _statPill(
-                          'Income',
-                          monthlyIncome,
-                          FTColors.income,
-                          Icons.arrow_downward,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _statPill(
-                          'Spent',
-                          monthlyExpenses,
-                          FTColors.expense,
-                          Icons.arrow_upward,
-                        ),
-                      ),
-                    ],
-                  ),
                 ],
               ),
             ),
-            const SizedBox(height: 30),
+            const SizedBox(height: 24),
+            _overviewSection(),
+            const SizedBox(height: 24),
 
             GlassCard(
               child: Row(
@@ -2078,39 +2249,6 @@ else
       default:
         return _settingsTab();
     }
-  }
-
-  Widget _statPill(String label, double amount, Color color, IconData icon) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withValues(alpha: 0.25)),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, size: 16, color: color),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label, style: TextStyle(fontSize: 11, color: color)),
-                Text(
-                  hideBalance ? '₹ ••••' : '₹${amount.toStringAsFixed(2)}',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   @override
