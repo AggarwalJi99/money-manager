@@ -198,7 +198,7 @@ String? vendorLogoAsset(String text) {
   return null;
 }
 
-const _filledLogos = {'airtel', 'amozon', 'flipkart'};
+const _filledLogos = {'amozon', 'flipkart', 'meesho', 'jio', 'netflix', 'spotify'};
 
 Widget vendorTile(Bill bill, {double size = 46}) {
   final raw = bill.vendor.trim().isEmpty ? bill.name.trim() : bill.vendor.trim();
@@ -448,6 +448,207 @@ class Bill {
   }
 }
 
+
+class Invoice {
+  final String id;
+  final String customerName;
+  final double amount;
+  final DateTime issueDate;
+  final DateTime dueDate;
+  final String note;
+  final bool isPaid;
+
+  Invoice({
+    required this.id,
+    required this.customerName,
+    required this.amount,
+    required this.issueDate,
+    required this.dueDate,
+    required this.note,
+    required this.isPaid,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'customerName': customerName,
+        'amount': amount,
+        'issueDate': issueDate.toIso8601String(),
+        'dueDate': dueDate.toIso8601String(),
+        'note': note,
+        'isPaid': isPaid,
+      };
+
+  factory Invoice.fromJson(Map<String, dynamic> json) {
+    return Invoice(
+      id: json['id'] as String,
+      customerName: json['customerName'] as String,
+      amount: (json['amount'] as num).toDouble(),
+      issueDate: DateTime.parse(json['issueDate'] as String),
+      dueDate: DateTime.parse(json['dueDate'] as String),
+      note: json['note'] as String? ?? '',
+      isPaid: json['isPaid'] as bool? ?? false,
+    );
+  }
+}
+
+
+class AddInvoiceScreen extends StatefulWidget {
+  final Invoice? existingInvoice;
+
+  const AddInvoiceScreen({super.key, this.existingInvoice});
+
+  @override
+  State<AddInvoiceScreen> createState() => _AddInvoiceScreenState();
+}
+
+class _AddInvoiceScreenState extends State<AddInvoiceScreen> {
+  final customerController = TextEditingController();
+  final amountController = TextEditingController();
+  final noteController = TextEditingController();
+
+  DateTime issueDate = DateTime.now();
+  DateTime dueDate = DateTime.now().add(const Duration(days: 7));
+  bool isPaid = false;
+
+  @override
+  void initState() {
+    super.initState();
+
+    final invoice = widget.existingInvoice;
+    if (invoice != null) {
+      customerController.text = invoice.customerName;
+      amountController.text = invoice.amount.toStringAsFixed(2);
+      noteController.text = invoice.note;
+      issueDate = invoice.issueDate;
+      dueDate = invoice.dueDate;
+      isPaid = invoice.isPaid;
+    }
+  }
+
+  @override
+  void dispose() {
+    customerController.dispose();
+    amountController.dispose();
+    noteController.dispose();
+    super.dispose();
+  }
+
+  Future<void> pickDate(bool due) async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: due ? dueDate : issueDate,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+    );
+
+    if (picked == null || !mounted) return;
+
+    setState(() {
+      if (due) {
+        dueDate = picked;
+      } else {
+        issueDate = picked;
+      }
+    });
+  }
+
+  void saveInvoice() {
+    final customer = customerController.text.trim();
+    final amount = double.tryParse(amountController.text.trim());
+
+    if (customer.isEmpty || amount == null || amount <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter a valid customer and amount')),
+      );
+      return;
+    }
+
+    final invoice = Invoice(
+      id: widget.existingInvoice?.id ??
+          DateTime.now().millisecondsSinceEpoch.toString(),
+      customerName: customer,
+      amount: amount,
+      issueDate: issueDate,
+      dueDate: dueDate,
+      note: noteController.text.trim(),
+      isPaid: isPaid,
+    );
+
+    Navigator.pop(context, invoice);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          widget.existingInvoice == null ? 'Create Invoice' : 'Edit Invoice',
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          TextField(
+            controller: customerController,
+            decoration: const InputDecoration(
+              labelText: 'Customer Name',
+            ),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: amountController,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(
+              labelText: 'Amount',
+              prefixText: '₹ ',
+            ),
+          ),
+          const SizedBox(height: 16),
+          ListTile(
+            title: const Text('Issue Date'),
+            subtitle: Text(
+              '${issueDate.day}/${issueDate.month}/${issueDate.year}',
+            ),
+            trailing: const Icon(Icons.calendar_today_outlined),
+            onTap: () => pickDate(false),
+          ),
+          ListTile(
+            title: const Text('Due Date'),
+            subtitle: Text(
+              '${dueDate.day}/${dueDate.month}/${dueDate.year}',
+            ),
+            trailing: const Icon(Icons.event_outlined),
+            onTap: () => pickDate(true),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: noteController,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Note',
+              alignLabelWithHint: true,
+            ),
+          ),
+          SwitchListTile(
+            title: const Text('Paid'),
+            value: isPaid,
+            onChanged: (value) {
+              setState(() => isPaid = value);
+            },
+          ),
+          const SizedBox(height: 20),
+          FilledButton(
+            onPressed: saveInvoice,
+            child: Text(
+              widget.existingInvoice == null ? 'Save Invoice' : 'Save Changes',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class Transaction {
   final bool isIncome;
   final double amount;
@@ -476,6 +677,54 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  List<String> customExpenseCategories = [];
+  List<Invoice> invoices = [];
+
+  List<String> get allExpenseCategories => [
+        'Food',
+        'Transport',
+        'Lifestyle',
+        'Bills',
+        ...customExpenseCategories,
+      ];
+
+  Future<void> loadInvoices() async {
+    final prefs = await SharedPreferences.getInstance();
+    final data = prefs.getStringList('invoices') ?? [];
+    if (!mounted) return;
+
+    setState(() {
+      invoices = data
+          .map((item) => Invoice.fromJson(jsonDecode(item)))
+          .toList();
+    });
+  }
+
+  Future<void> saveInvoices() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(
+      'invoices',
+      invoices.map((invoice) => jsonEncode(invoice.toJson())).toList(),
+    );
+  }
+
+  Future<void> loadCustomCategories() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      customExpenseCategories =
+          prefs.getStringList('custom_expense_categories') ?? [];
+    });
+  }
+
+  Future<void> saveCustomCategories() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(
+      'custom_expense_categories',
+      customExpenseCategories,
+    );
+  }
+
   final List<Transaction> transactions = [];
   final List<Bill> bills = [];
 
@@ -560,6 +809,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void initState() {
+    loadCustomCategories();
+    loadInvoices();
     super.initState();
     loadTransactions();
     loadBills();
@@ -662,7 +913,11 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> addTransaction() async {
     final transaction = await Navigator.push<Transaction>(
       context,
-      MaterialPageRoute(builder: (context) => const AddTransactionScreen()),
+      MaterialPageRoute(
+        builder: (context) => AddTransactionScreen(
+          expenseCategories: allExpenseCategories,
+        ),
+      ),
     );
 
     if (transaction != null) {
@@ -672,6 +927,23 @@ class _HomeScreenState extends State<HomeScreen> {
 
       await saveTransactions();
     }
+  }
+
+  Future<void> addInvoice() async {
+    final invoice = await Navigator.push<Invoice>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const AddInvoiceScreen(),
+      ),
+    );
+
+    if (invoice == null || !mounted) return;
+
+    setState(() {
+      invoices.insert(0, invoice);
+    });
+
+    await saveInvoices();
   }
 
   void _changeTransactionMonth(int offset) {
@@ -1235,7 +1507,7 @@ else
               padding: const EdgeInsets.all(18),
               child: Builder(
                 builder: (context) {
-                  const categories = ['Food', 'Transport', 'Lifestyle', 'Bills'];
+                  final categories = allExpenseCategories;
                   final total = categories.fold<double>(
                     0,
                     (sum, c) => sum + categoryExpenses(c),
@@ -1282,7 +1554,7 @@ else
 
 
   Widget _reportsTab() {
-    const categories = ['Food', 'Transport', 'Lifestyle', 'Bills'];
+    final categories = allExpenseCategories;
 
     final selectedMonthTransactions = transactions.where((t) {
       return t.date.year == _selectedTransactionMonth.year &&
@@ -1682,6 +1954,107 @@ else
     );
   }
 
+  Widget _settingsTab() {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 170),
+      children: [
+        GlassCard(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Categories',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Add your own expense categories.',
+                style: TextStyle(color: Colors.white54),
+              ),
+              const SizedBox(height: 16),
+
+              for (final category in customExpenseCategories)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.category_outlined),
+                  title: Text(category),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () async {
+                      setState(() {
+                        customExpenseCategories.remove(category);
+                      });
+                      await saveCustomCategories();
+                    },
+                  ),
+                ),
+
+              const SizedBox(height: 8),
+
+              FilledButton.icon(
+                onPressed: () async {
+                  final controller = TextEditingController();
+
+                  final name = await showDialog<String>(
+                    context: context,
+                    builder: (dialogContext) {
+                      return AlertDialog(
+                        title: const Text('Add Category'),
+                        content: TextField(
+                          controller: controller,
+                          autofocus: true,
+                          textCapitalization: TextCapitalization.words,
+                          decoration: const InputDecoration(
+                            hintText: 'e.g. Shopping',
+                          ),
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(dialogContext),
+                            child: const Text('Cancel'),
+                          ),
+                          FilledButton(
+                            onPressed: () {
+                              final value = controller.text.trim();
+                              if (value.isNotEmpty) {
+                                Navigator.pop(dialogContext, value);
+                              }
+                            },
+                            child: const Text('Add'),
+                          ),
+                        ],
+                      );
+                    },
+                  );
+
+                  controller.dispose();
+
+                  if (name == null || name.trim().isEmpty) return;
+
+                  final categoryName = name.trim();
+
+                  if (allExpenseCategories.contains(categoryName)) return;
+
+                  setState(() {
+                    customExpenseCategories.add(categoryName);
+                  });
+
+                  await saveCustomCategories();
+                },
+                icon: const Icon(Icons.add),
+                label: const Text('Add Category'),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _tabBody() {
     switch (tabIndex) {
       case 1:
@@ -1695,23 +2068,15 @@ else
       case 2:
         return BillsScreen(
           bills: bills,
+          invoices: invoices,
           onBillsChanged: saveBills,
+          onInvoiceAdded: addInvoice,
           embedded: true,
         );
       case 3:
         return _reportsTab();
       default:
-        return comingSoonTab(
-          Icons.settings_outlined,
-          'Settings',
-          'Make FinTrack yours.',
-          [
-            'Theme: light, dark or system',
-            'Accent colour',
-            'Notifications',
-            'Backup and cloud sync',
-          ],
-        );
+        return _settingsTab();
     }
   }
 
@@ -1831,13 +2196,17 @@ else
 
 class BillsScreen extends StatefulWidget {
   final List<Bill> bills;
+  final List<Invoice> invoices;
   final Future<void> Function() onBillsChanged;
+  final Future<void> Function() onInvoiceAdded;
   final bool embedded;
 
   const BillsScreen({
     super.key,
     required this.bills,
+    required this.invoices,
     required this.onBillsChanged,
+    required this.onInvoiceAdded,
     this.embedded = false,
   });
 
@@ -2416,7 +2785,12 @@ class _AddBillScreenState extends State<AddBillScreen> {
 }
 
 class AddTransactionScreen extends StatefulWidget {
-  const AddTransactionScreen({super.key});
+  final List<String> expenseCategories;
+
+  const AddTransactionScreen({
+    super.key,
+    required this.expenseCategories,
+  });
 
   @override
   State<AddTransactionScreen> createState() => _AddTransactionScreenState();
@@ -2464,8 +2838,6 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     }
   }
 
-  final expenseCategories = ['Food', 'Transport', 'Lifestyle', 'Bills'];
-
   final incomeCategories = ['Salary', 'Other Income'];
 
   void saveTransaction() {
@@ -2493,7 +2865,8 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final categories = isIncome ? incomeCategories : expenseCategories;
+    final categories =
+        isIncome ? incomeCategories : widget.expenseCategories;
 
     return AuroraScaffold(
       appBar: AppBar(title: const Text('Add Transaction')),
