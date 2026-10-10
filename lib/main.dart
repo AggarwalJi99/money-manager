@@ -2354,6 +2354,7 @@ class BillsScreen extends StatefulWidget {
 
 class _BillsScreenState extends State<BillsScreen> {
   String _filter = 'All';
+  String _section = 'Bills';
 
   Widget _summaryStat(String label, String value, String sub, Color color) {
     return Column(
@@ -2451,6 +2452,77 @@ class _BillsScreenState extends State<BillsScreen> {
     final page = ListView(
       padding: EdgeInsets.fromLTRB(20, 20, 20, widget.embedded ? 170 : 20),
       children: [
+        Container(
+          padding: const EdgeInsets.all(5),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.045),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+          ),
+          child: Row(
+            children: [
+              for (final section in ['Bills', 'Invoices'])
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () => setState(() => _section = section),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOut,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(15),
+                        gradient: _section == section
+                            ? LinearGradient(
+                                colors: [
+                                  FTColors.indigo.withValues(alpha: 0.95),
+                                  FTColors.indigo.withValues(alpha: 0.55),
+                                ],
+                              )
+                            : null,
+                        boxShadow: _section == section
+                            ? [
+                                BoxShadow(
+                                  color: FTColors.indigo.withValues(alpha: 0.18),
+                                  blurRadius: 14,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ]
+                            : [],
+                      ),
+                      child: Center(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              section == 'Bills'
+                                  ? Icons.receipt_long_rounded
+                                  : Icons.description_rounded,
+                              size: 18,
+                              color: _section == section
+                                  ? Colors.white
+                                  : Colors.white60,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              section,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: _section == section
+                                    ? Colors.white
+                                    : Colors.white60,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        if (_section == 'Bills') ...[
         GlassCard(
           padding: const EdgeInsets.all(18),
           borderRadius: BorderRadius.circular(24),
@@ -2482,17 +2554,134 @@ class _BillsScreenState extends State<BillsScreen> {
           ),
         ),
         const SizedBox(height: 16),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (final f in ['All', 'Overdue', 'Due Today', 'Upcoming', 'Paid'])
-                _filterChip(f),
-            ],
+        SizedBox(
+          height: 48,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.only(right: 20),
+            itemCount: 5,
+            separatorBuilder: (_, index) => const SizedBox(width: 0),
+            itemBuilder: (context, index) {
+              const filters = ['All', 'Overdue', 'Due Today', 'Upcoming', 'Paid'];
+              return _filterChip(filters[index]);
+            },
           ),
         ),
         const SizedBox(height: 16),
         ...cards,
+        ],
+        if (_section == 'Invoices') ...[
+        const SizedBox(height: 20),
+        Builder(
+          builder: (context) {
+            final total = widget.invoices.fold<double>(
+              0, (sum, invoice) => sum + invoice.amount,
+            );
+            final paid = widget.invoices
+                .where((invoice) => invoice.isPaid)
+                .fold<double>(0, (sum, invoice) => sum + invoice.amount);
+            final unpaid = total - paid;
+
+            Widget stat(String label, double amount, Color color) {
+              return Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, style: const TextStyle(
+                      color: Colors.white60, fontSize: 12,
+                    )),
+                    const SizedBox(height: 8),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        '₹${amount.toStringAsFixed(2)}',
+                        style: TextStyle(
+                          color: color,
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }
+
+            return GlassCard(
+              padding: const EdgeInsets.all(16),
+              borderRadius: BorderRadius.circular(22),
+              child: Row(
+                children: [
+                  stat('TOTAL', total, Colors.white),
+                  const SizedBox(width: 8),
+                  stat('PAID', paid, FTColors.income),
+                  const SizedBox(width: 8),
+                  stat('UNPAID', unpaid, FTColors.expense),
+                ],
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 22),
+        Row(children: [
+          const Expanded(child: Text("Invoices", style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+          FilledButton.icon(onPressed: () async { await widget.onInvoiceAdded(); }, icon: const Icon(Icons.add, size: 18), label: const Text("Create")),
+        ]),
+        const SizedBox(height: 10),
+        if (widget.invoices.isEmpty)
+          const Text("No invoices yet. Create your first invoice.")
+        else
+          ...widget.invoices.map((invoice) => Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: glassRowDecoration(20),
+            child: Material(
+              color: Colors.transparent,
+              child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                leading: Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: FTColors.indigo.withValues(alpha: 0.20),
+                    borderRadius: BorderRadius.circular(15),
+                  ),
+                  child: Icon(Icons.description_outlined, color: FTColors.indigo),
+                ),
+                title: Text(invoice.customerName, style: const TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text("Due: ${invoice.dueDate.day}/${invoice.dueDate.month}/${invoice.dueDate.year}"),
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: (invoice.isPaid ? FTColors.income : FTColors.expense).withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          invoice.isPaid ? "Paid" : "Unpaid",
+                          style: TextStyle(
+                            color: invoice.isPaid ? FTColors.income : FTColors.expense,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                trailing: Text(
+                  "₹${invoice.amount.toStringAsFixed(2)}",
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                ),
+              ),
+            ),
+          )),
+        ],
       ],
     );
     if (widget.embedded) return page;
