@@ -1175,6 +1175,121 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  String _money(double v, {bool sign = false}) => hideBalance
+      ? '₹ ••••'
+      : '${sign && v < 0 ? '-' : ''}₹${v.abs().toStringAsFixed(2)}';
+
+  Widget _remainingBlock(double remaining, double income, bool over) {
+    final tint = over ? FTColors.expense : FTColors.indigo;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: tint,
+                boxShadow: [
+                  BoxShadow(color: tint.withValues(alpha: 0.7), blurRadius: 6),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              over ? 'Overspent' : 'Remaining',
+              style: const TextStyle(fontSize: 14, color: Colors.white70),
+            ),
+            GestureDetector(
+              onTap: () => setState(() => hideBalance = !hideBalance),
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: Icon(
+                  hideBalance
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                  size: 18,
+                  color: Colors.white54,
+                ),
+              ),
+            ),
+          ],
+        ),
+        Text(
+          _money(remaining, sign: true),
+          style: TextStyle(
+            fontSize: 36,
+            fontWeight: FontWeight.bold,
+            height: 1.1,
+            color: over ? FTColors.expense : Colors.white,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'of ${_money(income)} income',
+          style: const TextStyle(fontSize: 13, color: Colors.white60),
+        ),
+      ],
+    );
+  }
+
+  Widget _liquidHero() {
+    final income = monthlyIncome;
+    final remaining = income - monthlyExpenses;
+    final over = remaining < 0;
+    final level = income > 0 ? (remaining / income).clamp(0.0, 1.0) : 0.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        LiquidCard(
+          level: level,
+          color: FTColors.indigo,
+          child: Padding(
+            padding: const EdgeInsets.all(22),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _remainingBlock(remaining, income, over)),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: glassRowDecoration(20),
+                  child: Column(
+                    children: [
+                      Text(
+                        income > 0 ? '${(level * 100).round()}%' : '—',
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const Text(
+                        'Left',
+                        style: TextStyle(fontSize: 12, color: Colors.white60),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Padding(
+          padding: const EdgeInsets.only(left: 6),
+          child: Text(
+            'All-time balance ${_money(balance, sign: true)}',
+            style: const TextStyle(fontSize: 12, color: Colors.white54),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _overviewSection() {
     final now = DateTime.now();
     final prev = DateTime(now.year, now.month - 1);
@@ -1525,47 +1640,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
             const SizedBox(height: 18),
-            GlassCard(
-              padding: const EdgeInsets.all(22),
-              borderRadius: BorderRadius.circular(28),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        'Net Balance',
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: Colors.white.withValues(alpha: 0.65),
-                        ),
-                      ),
-                      const Spacer(),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () =>
-                            setState(() => hideBalance = !hideBalance),
-                        icon: Icon(
-                          hideBalance
-                              ? Icons.visibility_off_outlined
-                              : Icons.visibility_outlined,
-                          size: 20,
-                          color: Colors.white70,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    hideBalance ? '₹ ••••' : '₹${balance.toStringAsFixed(2)}',
-                    style: const TextStyle(
-                      fontSize: 40,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            _liquidHero(),
             const SizedBox(height: 24),
             _overviewSection(),
             const SizedBox(height: 24),

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
@@ -499,4 +500,182 @@ class GlassCircle extends StatelessWidget {
       ),
     );
   }
+}
+
+class LiquidCard extends StatefulWidget {
+  final double level;
+  final Color color;
+  final double height;
+  final Widget child;
+
+  const LiquidCard({
+    super.key,
+    required this.level,
+    required this.color,
+    required this.child,
+    this.height = 250,
+  });
+
+  @override
+  State<LiquidCard> createState() => _LiquidCardState();
+}
+
+class _LiquidCardState extends State<LiquidCard>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _wave = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 8),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _wave.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(28);
+    return SizedBox(
+      height: widget.height,
+      child: CustomPaint(
+        foregroundPainter: _RingPainter(radius, [
+          Colors.white.withValues(alpha: 0.34),
+          Colors.white.withValues(alpha: 0.05),
+          widget.color.withValues(alpha: 0.45),
+        ]),
+        child: ClipRRect(
+          borderRadius: radius,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFF1B1836), Color(0xFF0D0C18)],
+                  ),
+                ),
+              ),
+              RepaintBoundary(
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween<double>(begin: 0.0, end: widget.level),
+                  duration: const Duration(milliseconds: 1200),
+                  curve: Curves.easeOutCubic,
+                  builder: (context, level, _) => CustomPaint(
+                    painter: _LiquidPainter(_wave, level, widget.color),
+                  ),
+                ),
+              ),
+              widget.child,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LiquidPainter extends CustomPainter {
+  final Animation<double> anim;
+  final double level;
+  final Color color;
+
+  _LiquidPainter(this.anim, this.level, this.color) : super(repaint: anim);
+
+  Path _wave(Size size, double base, double amp, double freq, double phase) {
+    final p = Path()..moveTo(0, size.height);
+    for (double x = 0; x <= size.width; x += 4) {
+      final y = base +
+          amp * math.sin((x / size.width) * freq * 2 * math.pi + phase);
+      p.lineTo(x, y);
+    }
+    p.lineTo(size.width, size.height);
+    p.close();
+    return p;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final t = anim.value * 2 * math.pi;
+    final fill = level.clamp(0.0, 1.0);
+    final base = h - (h * 0.06 + h * 0.6 * fill);
+    const amp1 = 9.0;
+    const amp2 = 6.0;
+
+    final back = _wave(size, base, amp2, 1.6, -t * 2 + 1.2);
+    canvas.drawPath(
+      back,
+      Paint()..color = color.withValues(alpha: 0.28),
+    );
+
+    final front = _wave(size, base, amp1, 1.1, t);
+    final rect = Rect.fromLTWH(0, base - 20, w, h - base + 20);
+    canvas.drawPath(
+      front,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color.lerp(color, Colors.white, 0.18)!.withValues(alpha: 0.92),
+            Color.lerp(color, Colors.black, 0.55)!,
+          ],
+        ).createShader(rect),
+    );
+
+    final crest = Path();
+    for (double x = 0; x <= w; x += 4) {
+      final y = base + amp1 * math.sin((x / w) * 1.1 * 2 * math.pi + t);
+      if (x == 0) {
+        crest.moveTo(x, y);
+      } else {
+        crest.lineTo(x, y);
+      }
+    }
+    canvas.drawPath(
+      crest,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5
+        ..color = Colors.white.withValues(alpha: 0.20)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+    );
+    canvas.drawPath(
+      crest,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..color = Colors.white.withValues(alpha: 0.75),
+    );
+
+    final top = base + amp1 + 6;
+    for (var i = 0; i < 6; i++) {
+      final prog = (anim.value * (1 + i % 3) + i * 0.17) % 1.0;
+      final bx = w * (0.12 + i * 0.15) + 6 * math.sin(t * 2 + i);
+      final by = h - prog * (h - top);
+      if (by < top) continue;
+      final r = 2.0 + (i % 3) * 1.4;
+      canvas.drawCircle(
+        Offset(bx, by),
+        r,
+        Paint()..color = Colors.white.withValues(alpha: 0.10),
+      );
+      canvas.drawCircle(
+        Offset(bx, by),
+        r,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8
+          ..color = Colors.white.withValues(alpha: 0.35),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _LiquidPainter old) =>
+      old.level != level || old.color != color;
 }
