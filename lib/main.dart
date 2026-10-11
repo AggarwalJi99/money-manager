@@ -1253,17 +1253,16 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 Expanded(child: _remainingBlock(remaining, income, over)),
                 Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  decoration: glassRowDecoration(20),
+                  width: 84,
+                  height: 84,
+                  decoration: glassRowDecoration(28),
                   child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
                         income > 0 ? '${(level * 100).round()}%' : '—',
                         style: const TextStyle(
-                          fontSize: 20,
+                          fontSize: 22,
                           fontWeight: FontWeight.bold,
                         ),
                       ),

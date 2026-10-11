@@ -568,6 +568,9 @@ class _LiquidCardState extends State<LiquidCard>
                   ),
                 ),
               ),
+              IgnorePointer(
+                child: CustomPaint(painter: _GlassPainter(radius)),
+              ),
               widget.child,
             ],
           ),
@@ -605,11 +608,30 @@ class _LiquidPainter extends CustomPainter {
     final base = h - (h * 0.06 + h * 0.6 * fill);
     const amp1 = 9.0;
     const amp2 = 6.0;
+    final hsl = HSLColor.fromColor(color);
+    final light = hsl.withLightness(0.80).withSaturation(0.95).toColor();
+    final deep = hsl.withLightness(0.22).withSaturation(0.75).toColor();
+    final all = Offset.zero & size;
 
-    final back = _wave(size, base, amp2, 1.6, -t * 2 + 1.2);
+    canvas.drawRect(
+      all,
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(0, 1.3),
+          radius: 1.2,
+          colors: [color.withValues(alpha: 0.35), color.withValues(alpha: 0)],
+        ).createShader(all),
+    );
+
+    final rectBack = Rect.fromLTWH(0, base - 30, w, h - base + 30);
     canvas.drawPath(
-      back,
-      Paint()..color = color.withValues(alpha: 0.28),
+      _wave(size, base, amp2, 1.6, -t * 2 + 1.2),
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [light.withValues(alpha: 0.42), color.withValues(alpha: 0.42)],
+        ).createShader(rectBack),
     );
 
     final front = _wave(size, base, amp1, 1.1, t);
@@ -620,12 +642,40 @@ class _LiquidPainter extends CustomPainter {
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [
-            Color.lerp(color, Colors.white, 0.18)!.withValues(alpha: 0.92),
-            Color.lerp(color, Colors.black, 0.55)!,
-          ],
+          colors: [light.withValues(alpha: 0.96), color, deep],
+          stops: const [0.0, 0.45, 1.0],
         ).createShader(rect),
     );
+
+    canvas.save();
+    canvas.clipPath(front);
+    final glow = Rect.fromLTWH(0, base - 10, w, 70);
+    canvas.drawRect(
+      glow,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.white.withValues(alpha: 0.28),
+            Colors.white.withValues(alpha: 0),
+          ],
+        ).createShader(glow),
+    );
+    final sx = -w * 0.4 + w * 2.0 * anim.value;
+    final sheen = Rect.fromLTWH(sx - w * 0.2, base - 30, w * 0.4, h);
+    canvas.drawRect(
+      sheen,
+      Paint()
+        ..shader = LinearGradient(
+          colors: [
+            Colors.white.withValues(alpha: 0),
+            Colors.white.withValues(alpha: 0.20),
+            Colors.white.withValues(alpha: 0),
+          ],
+        ).createShader(sheen),
+    );
+    canvas.restore();
 
     final crest = Path();
     for (double x = 0; x <= w; x += 4) {
@@ -640,16 +690,23 @@ class _LiquidPainter extends CustomPainter {
       crest,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 5
-        ..color = Colors.white.withValues(alpha: 0.20)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+        ..strokeWidth = 8
+        ..color = light.withValues(alpha: 0.55)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
     );
     canvas.drawPath(
       crest,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6
-        ..color = Colors.white.withValues(alpha: 0.75),
+        ..strokeWidth = 1.8
+        ..color = Colors.white.withValues(alpha: 0.85),
+    );
+    canvas.drawPath(
+      crest.shift(const Offset(0, 4)),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = light.withValues(alpha: 0.45),
     );
 
     final top = base + amp1 + 6;
@@ -658,19 +715,24 @@ class _LiquidPainter extends CustomPainter {
       final bx = w * (0.12 + i * 0.15) + 6 * math.sin(t * 2 + i);
       final by = h - prog * (h - top);
       if (by < top) continue;
-      final r = 2.0 + (i % 3) * 1.4;
+      final r = 3.0 + (i % 3) * 2.0;
       canvas.drawCircle(
         Offset(bx, by),
         r,
-        Paint()..color = Colors.white.withValues(alpha: 0.10),
+        Paint()..color = Colors.white.withValues(alpha: 0.12),
       );
       canvas.drawCircle(
         Offset(bx, by),
         r,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.8
-          ..color = Colors.white.withValues(alpha: 0.35),
+          ..strokeWidth = 0.9
+          ..color = Colors.white.withValues(alpha: 0.45),
+      );
+      canvas.drawCircle(
+        Offset(bx - r * 0.4, by - r * 0.4),
+        r * 0.28,
+        Paint()..color = Colors.white.withValues(alpha: 0.8),
       );
     }
   }
@@ -678,4 +740,43 @@ class _LiquidPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _LiquidPainter old) =>
       old.level != level || old.color != color;
+}
+
+class _GlassPainter extends CustomPainter {
+  final BorderRadius radius;
+
+  const _GlassPainter(this.radius);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final rrect = radius.toRRect(rect);
+    canvas.save();
+    canvas.clipRRect(rrect);
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 18
+        ..color = Colors.black.withValues(alpha: 0.45)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10),
+    );
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Colors.white.withValues(alpha: 0.16),
+            Colors.white.withValues(alpha: 0),
+          ],
+          stops: const [0.0, 0.45],
+        ).createShader(rect),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _GlassPainter old) => false;
 }
