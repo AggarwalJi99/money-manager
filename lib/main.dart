@@ -1289,6 +1289,126 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _shareBar(Color color, double share) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: Stack(
+        children: [
+          Container(height: 5, color: Colors.white.withValues(alpha: 0.08)),
+          FractionallySizedBox(
+            alignment: Alignment.centerLeft,
+            widthFactor: share.clamp(0.0, 1.0).toDouble(),
+            child: Container(height: 5, color: color),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _categoryTile(String category, double amount, double total) {
+    final color = categoryTint(category);
+    final share = total == 0 ? 0.0 : amount / total;
+    final money = amount == amount.roundToDouble()
+        ? amount.toStringAsFixed(0)
+        : amount.toStringAsFixed(2);
+    return Opacity(
+      opacity: amount == 0 ? 0.55 : 1,
+      child: SizedBox(
+        width: 150,
+        child: GlassCard(
+          blur: false,
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  GlassCircle(
+                    size: 36,
+                    glow: color,
+                    child: Icon(categoryIcon(category), color: color, size: 18),
+                  ),
+                  const Spacer(),
+                  Text(
+                    '${(share * 100).round()}%',
+                    style: const TextStyle(fontSize: 12, color: Colors.white54),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                category,
+                style: const TextStyle(fontSize: 13, color: Colors.white60),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                hideBalance ? '₹ ••••' : '₹$money',
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 10),
+              _shareBar(color, share),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _spendingSection() {
+    const categories = ['Food', 'Transport', 'Lifestyle', 'Bills'];
+    final total = categories.fold<double>(
+      0,
+      (sum, c) => sum + categoryExpenses(c),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Text(
+              'Spending',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            ),
+            const Spacer(),
+            GestureDetector(
+              onTap: () => _selectTab(3),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: glassRowDecoration(18),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Reports',
+                      style: TextStyle(fontSize: 12, color: Colors.white70),
+                    ),
+                    SizedBox(width: 4),
+                    Icon(Icons.chevron_right, size: 16, color: Colors.white54),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final c in categories) ...[
+                _categoryTile(c, categoryExpenses(c), total),
+                if (c != categories.last) const SizedBox(width: 12),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _overviewSection() {
     final now = DateTime.now();
     final prev = DateTime(now.year, now.month - 1);
@@ -1643,6 +1763,8 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 24),
             _overviewSection(),
             const SizedBox(height: 24),
+            _spendingSection(),
+            const SizedBox(height: 24),
 
             GlassCard(
               child: Row(
@@ -1740,45 +1862,6 @@ else
             ),
 
             const SizedBox(height: 28),
-
-            const Text(
-              'This Month',
-              style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold),
-            ),
-
-            const SizedBox(height: 12),
-
-            GlassCard(
-              padding: const EdgeInsets.all(18),
-              child: Builder(
-                builder: (context) {
-                  final categories = allExpenseCategories;
-                  final total = categories.fold<double>(
-                    0,
-                    (sum, c) => sum + categoryExpenses(c),
-                  );
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Spending by category',
-                        style: TextStyle(color: Colors.white54, fontSize: 13),
-                      ),
-                      const SizedBox(height: 16),
-                      for (final c in categories)
-                        Padding(
-                          padding: EdgeInsets.only(
-                            bottom: c == categories.last ? 0 : 18,
-                          ),
-                          child: categoryRow(c, categoryExpenses(c), total),
-                        ),
-                    ],
-                  );
-                },
-              ),
-            ),
-
-            const SizedBox(height: 18),
 
             ..._transactionSection(full: false),
           ],
