@@ -272,6 +272,115 @@ List<Transaction> sortedByDate(List<Transaction> list) {
   });
 }
 
+Widget tabHeader(String eyebrow, String title, {Widget? trailing}) {
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 18),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                eyebrow,
+                style: const TextStyle(fontSize: 14, color: Colors.white54),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 32,
+                  fontWeight: FontWeight.bold,
+                  height: 1.1,
+                ),
+              ),
+            ],
+          ),
+        ),
+        ?trailing,
+      ],
+    ),
+  );
+}
+
+Widget sectionTitle(String text, {Widget? trailing}) {
+  return Row(
+    children: [
+      Text(
+        text,
+        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+      ),
+      if (trailing != null) ...[const Spacer(), trailing],
+    ],
+  );
+}
+
+Widget soonBadge() {
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(20),
+      color: FTColors.indigo.withValues(alpha: 0.18),
+      border: Border.all(color: FTColors.indigo.withValues(alpha: 0.45)),
+    ),
+    child: const Text(
+      'Soon',
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w600,
+        color: Color(0xFFC4B5FD),
+      ),
+    ),
+  );
+}
+
+Widget roadmapCard(IconData icon, String title, String text, Color color) {
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: GlassCard(
+      blur: false,
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        children: [
+          GlassCircle(
+            size: 44,
+            glow: color,
+            child: Icon(icon, color: color, size: 22),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    soonBadge(),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  text,
+                  style: const TextStyle(fontSize: 12.5, color: Colors.white54),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 String monthShortName(int month) {
   const m = [
     'Jan',
@@ -2617,49 +2726,45 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _settingsTab() {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 170),
-      children: [
-        GlassCard(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Categories',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Add your own expense categories.',
-                style: TextStyle(color: Colors.white54),
-              ),
-              const SizedBox(height: 16),
-
-              for (final category in customExpenseCategories)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    categoryIcon(category),
-                    color: categoryTint(category),
-                  ),
-                  title: Text(category),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () async {
+  Widget _categoryRow(String category) {
+    final tint = categoryTint(category);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          GlassCircle(
+            size: 40,
+            glow: tint,
+            child: Icon(categoryIcon(category), color: tint, size: 20),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(
+              category,
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.delete_outline, color: Colors.white54),
+            onPressed: () async {
                       setState(() {
                         customExpenseCategories.remove(category);
                       });
                       await saveCustomCategories();
                     },
-                  ),
-                ),
+          ),
+        ],
+      ),
+    );
+  }
 
-              const SizedBox(height: 8),
-
-              FilledButton.icon(
-                onPressed: () async {
+  Widget _addCategoryButton() {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: SizedBox(
+        width: double.infinity,
+        child: FilledButton.icon(
+          onPressed: () async {
                   final controller = TextEditingController();
 
                   final name = await showDialog<String>(
@@ -2708,12 +2813,94 @@ class _HomeScreenState extends State<HomeScreen> {
 
                   await saveCustomCategories();
                 },
-                icon: const Icon(Icons.add),
-                label: const Text('Add Category'),
-              ),
+          icon: const Icon(Icons.add),
+          label: const Text('Add Category'),
+        ),
+      ),
+    );
+  }
+
+  Widget _roadmapSection() {
+    return Column(
+      children: [
+        roadmapCard(
+          Icons.palette_outlined,
+          'Appearance',
+          'Light, dark or system theme.',
+          FTColors.indigo,
+        ),
+        roadmapCard(
+          Icons.water_drop_outlined,
+          'Accent and liquid colour',
+          'Choose the colour of the glass and the balance liquid.',
+          const Color(0xFFA78BFA),
+        ),
+        roadmapCard(
+          Icons.notifications_active_outlined,
+          'Reminders',
+          'Reliable bill reminders and notification settings.',
+          FTColors.warn,
+        ),
+        roadmapCard(
+          Icons.person_outline,
+          'Account and login',
+          'A real account, added together with cloud sync.',
+          FTColors.info,
+        ),
+        roadmapCard(
+          Icons.cloud_sync_outlined,
+          'Backup and cloud sync',
+          'Keep your data safe and the same on every device.',
+          const Color(0xFF2DD4BF),
+        ),
+        roadmapCard(
+          Icons.document_scanner_outlined,
+          'Scan receipts and invoices',
+          'OCR reads amounts and dates for you.',
+          const Color(0xFFFB923C),
+        ),
+        roadmapCard(
+          Icons.auto_awesome_outlined,
+          'AI financial assistant',
+          'Ask questions about your own money.',
+          const Color(0xFFF472B6),
+        ),
+      ],
+    );
+  }
+
+  Widget _settingsTab() {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 170),
+      children: [
+        tabHeader('Make it yours', 'Settings'),
+        sectionTitle('Categories'),
+        const SizedBox(height: 4),
+        const Text(
+          'Add your own expense categories.',
+          style: TextStyle(fontSize: 13, color: Colors.white54),
+        ),
+        const SizedBox(height: 12),
+        GlassCard(
+          blur: false,
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            children: [
+              for (final category in customExpenseCategories)
+                _categoryRow(category),
+              _addCategoryButton(),
             ],
           ),
         ),
+        const SizedBox(height: 28),
+        sectionTitle('Coming soon'),
+        const SizedBox(height: 4),
+        const Text(
+          'What we are building next.',
+          style: TextStyle(fontSize: 13, color: Colors.white54),
+        ),
+        const SizedBox(height: 12),
+        _roadmapSection(),
       ],
     );
   }
@@ -2756,7 +2943,7 @@ class _HomeScreenState extends State<HomeScreen> {
             'Transactions',
             'Bills',
             'Reports',
-            'Settings',
+            'FinTrack',
           ][tabIndex],
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
