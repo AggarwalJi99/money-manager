@@ -9,8 +9,35 @@ import 'package:image_picker/image_picker.dart';
 
 import 'notification_service.dart';
 
+final ValueNotifier<ThemeMode> finTrackThemeMode = ValueNotifier<ThemeMode>(
+  ThemeMode.dark,
+);
+
+final ValueNotifier<Color> finTrackAccentColor = ValueNotifier<Color>(
+  const Color(0xFF8B5CF6),
+);
+
+const Map<String, Color> finTrackAccentOptions = {
+  'Purple': Color(0xFF8B5CF6),
+  'Blue': Color(0xFF3B82F6),
+  'Teal': Color(0xFF14B8A6),
+  'Green': Color(0xFF22C55E),
+  'Orange': Color(0xFFF97316),
+  'Pink': Color(0xFFEC4899),
+};
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final prefs = await SharedPreferences.getInstance();
+  final savedTheme = prefs.getString('app_theme_mode') ?? 'dark';
+  final savedAccent = prefs.getString('app_accent_color') ?? 'Purple';
+  finTrackAccentColor.value =
+      finTrackAccentOptions[savedAccent] ?? finTrackAccentOptions['Purple']!;
+
+  finTrackThemeMode.value = ThemeMode.values.firstWhere(
+    (mode) => mode.name == savedTheme,
+    orElse: () => ThemeMode.dark,
+  );
   await NotificationService.initialize();
   await NotificationService.requestPermission();
   runApp(const FinTrackApp());
@@ -21,13 +48,23 @@ class FinTrackApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'FinTrack',
-      theme: FinTrackTheme.light(),
-      darkTheme: FinTrackTheme.dark(),
-      themeMode: ThemeMode.dark,
-      home: const HomeScreen(),
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: finTrackThemeMode,
+      builder: (context, selectedMode, child) {
+        return ValueListenableBuilder<Color>(
+          valueListenable: finTrackAccentColor,
+          builder: (context, selectedAccent, child) {
+            return MaterialApp(
+              debugShowCheckedModeBanner: false,
+              title: 'FinTrack',
+              theme: FinTrackTheme.light(accent: selectedAccent),
+              darkTheme: FinTrackTheme.dark(accent: selectedAccent),
+              themeMode: selectedMode,
+              home: const HomeScreen(),
+            );
+          },
+        );
+      },
     );
   }
 }
@@ -2747,11 +2784,11 @@ class _HomeScreenState extends State<HomeScreen> {
           IconButton(
             icon: const Icon(Icons.delete_outline, color: Colors.white54),
             onPressed: () async {
-                      setState(() {
-                        customExpenseCategories.remove(category);
-                      });
-                      await saveCustomCategories();
-                    },
+              setState(() {
+                customExpenseCategories.remove(category);
+              });
+              await saveCustomCategories();
+            },
           ),
         ],
       ),
@@ -2765,54 +2802,54 @@ class _HomeScreenState extends State<HomeScreen> {
         width: double.infinity,
         child: FilledButton.icon(
           onPressed: () async {
-                  final controller = TextEditingController();
+            final controller = TextEditingController();
 
-                  final name = await showDialog<String>(
-                    context: context,
-                    builder: (dialogContext) {
-                      return AlertDialog(
-                        title: const Text('Add Category'),
-                        content: TextField(
-                          controller: controller,
-                          autofocus: true,
-                          textCapitalization: TextCapitalization.words,
-                          decoration: const InputDecoration(
-                            hintText: 'e.g. Shopping',
-                          ),
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(dialogContext),
-                            child: const Text('Cancel'),
-                          ),
-                          FilledButton(
-                            onPressed: () {
-                              final value = controller.text.trim();
-                              if (value.isNotEmpty) {
-                                Navigator.pop(dialogContext, value);
-                              }
-                            },
-                            child: const Text('Add'),
-                          ),
-                        ],
-                      );
-                    },
-                  );
+            final name = await showDialog<String>(
+              context: context,
+              builder: (dialogContext) {
+                return AlertDialog(
+                  title: const Text('Add Category'),
+                  content: TextField(
+                    controller: controller,
+                    autofocus: true,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(
+                      hintText: 'e.g. Shopping',
+                    ),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext),
+                      child: const Text('Cancel'),
+                    ),
+                    FilledButton(
+                      onPressed: () {
+                        final value = controller.text.trim();
+                        if (value.isNotEmpty) {
+                          Navigator.pop(dialogContext, value);
+                        }
+                      },
+                      child: const Text('Add'),
+                    ),
+                  ],
+                );
+              },
+            );
 
-                  controller.dispose();
+            controller.dispose();
 
-                  if (name == null || name.trim().isEmpty) return;
+            if (name == null || name.trim().isEmpty) return;
 
-                  final categoryName = name.trim();
+            final categoryName = name.trim();
 
-                  if (allExpenseCategories.contains(categoryName)) return;
+            if (allExpenseCategories.contains(categoryName)) return;
 
-                  setState(() {
-                    customExpenseCategories.add(categoryName);
-                  });
+            setState(() {
+              customExpenseCategories.add(categoryName);
+            });
 
-                  await saveCustomCategories();
-                },
+            await saveCustomCategories();
+          },
           icon: const Icon(Icons.add),
           label: const Text('Add Category'),
         ),
@@ -2820,21 +2857,220 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _accentColorSection() {
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: finTrackThemeMode,
+      builder: (context, selectedMode, child) {
+        return ValueListenableBuilder<Color>(
+          valueListenable: finTrackAccentColor,
+          builder: (context, selectedColor, child) {
+            final textColor = Theme.of(context).colorScheme.onSurface;
+            final modes = [ThemeMode.dark, ThemeMode.light, ThemeMode.system];
+
+            return GlassCard(
+              blur: false,
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Personalise your space',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                      color: textColor,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    'Choose how FinTrack looks and feels.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: textColor.withValues(alpha: 0.60),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  const Text(
+                    'THEME MODE',
+                    style: TextStyle(
+                      fontSize: 11,
+                      letterSpacing: 1.3,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white54,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: modes.map((mode) {
+                      final selected = selectedMode == mode;
+                      final label = switch (mode) {
+                        ThemeMode.dark => 'Dark',
+                        ThemeMode.light => 'Light',
+                        ThemeMode.system => 'System',
+                      };
+                      final icon = switch (mode) {
+                        ThemeMode.dark => Icons.dark_mode_rounded,
+                        ThemeMode.light => Icons.light_mode_rounded,
+                        ThemeMode.system => Icons.settings_brightness_rounded,
+                      };
+
+                      return Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 7),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(16),
+                            onTap: () async {
+                              finTrackThemeMode.value = mode;
+                              final prefs =
+                                  await SharedPreferences.getInstance();
+                              await prefs.setString(
+                                'app_theme_mode',
+                                mode.name,
+                              );
+                            },
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 14,
+                                horizontal: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? selectedColor.withValues(alpha: 0.20)
+                                    : Colors.white.withValues(alpha: 0.035),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: selected
+                                      ? selectedColor
+                                      : Colors.white.withValues(alpha: 0.10),
+                                  width: selected ? 1.5 : 1,
+                                ),
+                              ),
+                              child: Column(
+                                children: [
+                                  Icon(
+                                    icon,
+                                    size: 23,
+                                    color: selected
+                                        ? selectedColor
+                                        : textColor.withValues(alpha: 0.65),
+                                  ),
+                                  const SizedBox(height: 7),
+                                  Text(
+                                    label,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: selected
+                                          ? FontWeight.bold
+                                          : FontWeight.w500,
+                                      color: textColor,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 24),
+                  const Text(
+                    'ACCENT COLOUR',
+                    style: TextStyle(
+                      fontSize: 11,
+                      letterSpacing: 1.3,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white54,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    'Give your FinTrack a personal touch.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: textColor.withValues(alpha: 0.60),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 18,
+                    runSpacing: 16,
+                    children: finTrackAccentOptions.entries.map((entry) {
+                      final selected = selectedColor == entry.value;
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () async {
+                          finTrackAccentColor.value = entry.value;
+                          final prefs = await SharedPreferences.getInstance();
+                          await prefs.setString('app_accent_color', entry.key);
+                        },
+                        child: SizedBox(
+                          width: 62,
+                          child: Column(
+                            children: [
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 180),
+                                width: selected ? 48 : 42,
+                                height: selected ? 48 : 42,
+                                decoration: BoxDecoration(
+                                  color: entry.value,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: selected
+                                        ? Colors.white
+                                        : Colors.transparent,
+                                    width: 2.5,
+                                  ),
+                                  boxShadow: selected
+                                      ? [
+                                          BoxShadow(
+                                            color: entry.value.withValues(
+                                              alpha: 0.40,
+                                            ),
+                                            blurRadius: 14,
+                                            spreadRadius: 1,
+                                          ),
+                                        ]
+                                      : [],
+                                ),
+                                child: selected
+                                    ? const Icon(
+                                        Icons.check_rounded,
+                                        color: Colors.white,
+                                        size: 25,
+                                      )
+                                    : null,
+                              ),
+                              const SizedBox(height: 7),
+                              Text(
+                                entry.key,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: selected
+                                      ? FontWeight.bold
+                                      : FontWeight.w500,
+                                  color: textColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   Widget _roadmapSection() {
     return Column(
       children: [
-        roadmapCard(
-          Icons.palette_outlined,
-          'Appearance',
-          'Light, dark or system theme.',
-          FTColors.indigo,
-        ),
-        roadmapCard(
-          Icons.water_drop_outlined,
-          'Accent and liquid colour',
-          'Choose the colour of the glass and the balance liquid.',
-          const Color(0xFFA78BFA),
-        ),
         roadmapCard(
           Icons.notifications_active_outlined,
           'Reminders',
@@ -2892,6 +3128,10 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
         ),
+        const SizedBox(height: 28),
+        sectionTitle('Appearance'),
+        const SizedBox(height: 12),
+        _accentColorSection(),
         const SizedBox(height: 28),
         sectionTitle('Coming soon'),
         const SizedBox(height: 4),
@@ -2994,8 +3234,34 @@ class _HomeScreenState extends State<HomeScreen> {
 
                                 ScaffoldMessenger.of(this.context).showSnackBar(
                                   SnackBar(
-                                    content: Text(
-                                      'Bill "${bill.name}" added successfully',
+                                    behavior: SnackBarBehavior.floating,
+                                    backgroundColor: const Color(0xFF1B1836),
+                                    elevation: 0,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                      side: BorderSide(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.12,
+                                        ),
+                                      ),
+                                    ),
+                                    content: Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.check_circle_rounded,
+                                          color: FTColors.income,
+                                          size: 20,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Text(
+                                            'Bill "${bill.name}" added',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 );

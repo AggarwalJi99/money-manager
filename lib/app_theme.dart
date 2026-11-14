@@ -1,18 +1,19 @@
 import 'dart:math' as math;
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 
 class FinTrackTheme {
-  static ThemeData dark() {
+  static ThemeData dark({Color accent = const Color(0xFF8B5CF6)}) {
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
       scaffoldBackgroundColor: const Color(0xFF0B0C10),
-      colorScheme: const ColorScheme.dark(
-        primary: Color(0xFF8B5CF6),
-        secondary: Color(0xFFA78BFA),
-        surface: Color(0xFF1B1D22),
+      colorScheme: ColorScheme.dark(
+        primary: accent,
+        secondary: accent,
+        surface: const Color(0xFF1B1D22),
       ),
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.transparent,
@@ -28,16 +29,63 @@ class FinTrackTheme {
     );
   }
 
-  static ThemeData light() {
+  static ThemeData light({Color accent = const Color(0xFF8B5CF6)}) {
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.light,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFF8B5CF6),
-        brightness: Brightness.light,
+      scaffoldBackgroundColor: const Color(0xFFF5F6FB),
+      colorScheme:
+          ColorScheme.fromSeed(
+            seedColor: accent,
+            brightness: Brightness.light,
+            surface: Colors.white,
+          ).copyWith(
+            primary: accent,
+            secondary: accent,
+            onSurface: const Color(0xFF171827),
+          ),
+      textTheme: const TextTheme(
+        bodyLarge: TextStyle(color: Color(0xFF171827)),
+        bodyMedium: TextStyle(color: Color(0xFF292B3A)),
+        bodySmall: TextStyle(color: Color(0xFF626579)),
+        titleLarge: TextStyle(
+          color: Color(0xFF171827),
+          fontWeight: FontWeight.bold,
+        ),
+        titleMedium: TextStyle(
+          color: Color(0xFF171827),
+          fontWeight: FontWeight.w600,
+        ),
       ),
       appBarTheme: const AppBarTheme(
+        backgroundColor: Colors.transparent,
+        foregroundColor: Color(0xFF171827),
         elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+      ),
+      cardTheme: const CardThemeData(
+        color: Colors.white,
+        elevation: 0,
+        margin: EdgeInsets.zero,
+      ),
+      dividerTheme: const DividerThemeData(
+        color: Color(0xFFE4E5EE),
+        thickness: 1,
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: const Color(0xFFF0F1F7),
+        labelStyle: const TextStyle(color: Color(0xFF626579)),
+        hintStyle: const TextStyle(color: Color(0xFF85889A)),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: Color(0xFFE0E2EC)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: Color(0xFFE0E2EC)),
+        ),
       ),
     );
   }
@@ -87,29 +135,47 @@ class GlassCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = theme.colorScheme.primary;
+
     final box = CustomPaint(
-      foregroundPainter: _RingPainter(borderRadius, [
-        Colors.white.withValues(alpha: 0.30),
-        Colors.white.withValues(alpha: 0.05),
-        Colors.white.withValues(alpha: 0.12),
-      ]),
+      foregroundPainter: _RingPainter(
+        borderRadius,
+        isDark
+            ? [
+                Colors.white.withValues(alpha: 0.30),
+                Colors.white.withValues(alpha: 0.05),
+                Colors.white.withValues(alpha: 0.12),
+              ]
+            : [
+                accent.withValues(alpha: 0.20),
+                Colors.white.withValues(alpha: 0.90),
+                accent.withValues(alpha: 0.10),
+              ],
+      ),
       child: Container(
         padding: padding,
         decoration: BoxDecoration(
-          color: const Color(0xFF1B1D22).withValues(alpha: 0.45),
+          color: isDark
+              ? const Color(0xFF1B1D22).withValues(alpha: 0.45)
+              : Colors.white.withValues(alpha: 0.90),
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [
-              Colors.white.withValues(alpha: 0.10),
-              Colors.white.withValues(alpha: 0.03),
-            ],
+            colors: isDark
+                ? [
+                    Colors.white.withValues(alpha: 0.10),
+                    Colors.white.withValues(alpha: 0.03),
+                  ]
+                : [Colors.white, accent.withValues(alpha: 0.035)],
           ),
           borderRadius: borderRadius,
         ),
         child: child,
       ),
     );
+
     final card = ClipRRect(
       borderRadius: borderRadius,
       child: blur
@@ -119,6 +185,7 @@ class GlassCard extends StatelessWidget {
             )
           : box,
     );
+
     if (onTap == null) return card;
     return GestureDetector(onTap: onTap, child: card);
   }
@@ -142,29 +209,42 @@ class AuroraScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = theme.colorScheme.primary;
+
     return Stack(
       fit: StackFit.expand,
       children: [
-        const DecoratedBox(
+        DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [
-                Color(0xFF12102B),
-                Color(0xFF0B0C10),
-                Color(0xFF0F0D1A),
-              ],
-              stops: [0.0, 0.5, 1.0],
+              colors: isDark
+                  ? const [
+                      Color(0xFF12102B),
+                      Color(0xFF0B0C10),
+                      Color(0xFF0F0D1A),
+                    ]
+                  : const [
+                      Color(0xFFF4F3FC),
+                      Color(0xFFFAFAFF),
+                      Color(0xFFF0F2F9),
+                    ],
+              stops: const [0.0, 0.5, 1.0],
             ),
           ),
         ),
-        const DecoratedBox(
+        DecoratedBox(
           decoration: BoxDecoration(
             gradient: RadialGradient(
-              center: Alignment(0.7, -0.95),
+              center: const Alignment(0.7, -0.95),
               radius: 1.0,
-              colors: [Color(0x248B5CF6), Color(0x008B5CF6)],
+              colors: [
+                accent.withValues(alpha: isDark ? 0.14 : 0.09),
+                accent.withValues(alpha: 0),
+              ],
             ),
           ),
         ),
@@ -194,6 +274,7 @@ class GlassNavBar extends StatelessWidget {
     'Reports',
     'Settings',
   ];
+
   static const _icons = [
     Icons.home_outlined,
     Icons.swap_horiz_outlined,
@@ -201,6 +282,7 @@ class GlassNavBar extends StatelessWidget {
     Icons.insights_outlined,
     Icons.settings_outlined,
   ];
+
   static const _activeIcons = [
     Icons.home_rounded,
     Icons.swap_horiz_rounded,
@@ -209,8 +291,11 @@ class GlassNavBar extends StatelessWidget {
     Icons.settings_rounded,
   ];
 
-  Widget _item(int i) {
+  Widget _item(BuildContext context, int i) {
     final active = i == index;
+    final theme = Theme.of(context);
+    final foreground = theme.colorScheme.onSurface;
+
     return Semantics(
       button: true,
       selected: active,
@@ -226,10 +311,10 @@ class GlassNavBar extends StatelessWidget {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 280),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: active ? 0 : 0.045),
+              color: foreground.withValues(alpha: active ? 0 : 0.045),
               borderRadius: BorderRadius.circular(22),
               border: Border.all(
-                color: Colors.white.withValues(alpha: active ? 0 : 0.07),
+                color: foreground.withValues(alpha: active ? 0 : 0.07),
               ),
             ),
             child: Center(
@@ -240,7 +325,11 @@ class GlassNavBar extends StatelessWidget {
                 builder: (context, t, _) => Icon(
                   active ? _activeIcons[i] : _icons[i],
                   size: 23 + 3 * t,
-                  color: Color.lerp(Colors.white54, Colors.white, t),
+                  color: Color.lerp(
+                    foreground.withValues(alpha: 0.55),
+                    foreground,
+                    t,
+                  ),
                 ),
               ),
             ),
@@ -250,7 +339,10 @@ class GlassNavBar extends StatelessWidget {
     );
   }
 
-  Widget _glowTile() {
+  Widget _glowTile(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
@@ -258,14 +350,16 @@ class GlassNavBar extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            FTColors.indigo.withValues(alpha: 0.60),
-            FTColors.indigo.withValues(alpha: 0.18),
+            accent.withValues(alpha: isDark ? 0.60 : 0.24),
+            accent.withValues(alpha: isDark ? 0.18 : 0.10),
           ],
         ),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+        border: Border.all(
+          color: accent.withValues(alpha: isDark ? 0.35 : 0.22),
+        ),
         boxShadow: [
           BoxShadow(
-            color: FTColors.indigo.withValues(alpha: 0.45),
+            color: accent.withValues(alpha: isDark ? 0.35 : 0.12),
             blurRadius: 22,
             spreadRadius: -2,
           ),
@@ -276,6 +370,11 @@ class GlassNavBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = theme.colorScheme.primary;
+    final foreground = theme.colorScheme.onSurface;
+
     return SafeArea(
       top: false,
       child: Padding(
@@ -289,24 +388,26 @@ class GlassNavBar extends StatelessWidget {
               child: BackdropFilter(
                 filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
                 child: CustomPaint(
-                  foregroundPainter: _RingPainter(
-                    BorderRadius.circular(34),
-                    [
-                      Colors.white.withValues(alpha: 0.32),
-                      Colors.white.withValues(alpha: 0.05),
-                      FTColors.indigo.withValues(alpha: 0.35),
-                    ],
-                  ),
+                  foregroundPainter: _RingPainter(BorderRadius.circular(34), [
+                    foreground.withValues(alpha: 0.20),
+                    foreground.withValues(alpha: 0.04),
+                    accent.withValues(alpha: 0.22),
+                  ]),
                   child: Container(
                     height: 72,
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
-                        colors: [
-                          const Color(0xFF1B1836).withValues(alpha: 0.78),
-                          const Color(0xFF0D0C18).withValues(alpha: 0.88),
-                        ],
+                        colors: isDark
+                            ? [
+                                const Color(0xFF1B1836).withValues(alpha: 0.78),
+                                const Color(0xFF0D0C18).withValues(alpha: 0.88),
+                              ]
+                            : [
+                                Colors.white.withValues(alpha: 0.94),
+                                const Color(0xFFF0EFF8).withValues(alpha: 0.96),
+                              ],
                       ),
                       borderRadius: BorderRadius.circular(34),
                     ),
@@ -322,14 +423,14 @@ class GlassNavBar extends StatelessWidget {
                               top: 8,
                               width: slot - 12,
                               height: 56,
-                              child: _glowTile(),
+                              child: _glowTile(context),
                             ),
                             Positioned.fill(
                               child: Row(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   for (var i = 0; i < _labels.length; i++)
-                                    Expanded(child: _item(i)),
+                                    Expanded(child: _item(context, i)),
                                 ],
                               ),
                             ),
@@ -450,14 +551,11 @@ class GlassCircle extends StatelessWidget {
         ],
       ),
       child: CustomPaint(
-        foregroundPainter: _RingPainter(
-          BorderRadius.circular(size / 2),
-          [
-            Colors.white.withValues(alpha: 0.38),
-            Colors.white.withValues(alpha: 0.04),
-            glow.withValues(alpha: 0.45),
-          ],
-        ),
+        foregroundPainter: _RingPainter(BorderRadius.circular(size / 2), [
+          Colors.white.withValues(alpha: 0.38),
+          Colors.white.withValues(alpha: 0.04),
+          glow.withValues(alpha: 0.45),
+        ]),
         child: ClipOval(
           child: Stack(
             alignment: Alignment.center,
@@ -568,9 +666,7 @@ class _LiquidCardState extends State<LiquidCard>
                   ),
                 ),
               ),
-              IgnorePointer(
-                child: CustomPaint(painter: _GlassPainter(radius)),
-              ),
+              IgnorePointer(child: CustomPaint(painter: _GlassPainter(radius))),
               widget.child,
             ],
           ),
@@ -590,8 +686,8 @@ class _LiquidPainter extends CustomPainter {
   Path _wave(Size size, double base, double amp, double freq, double phase) {
     final p = Path()..moveTo(0, size.height);
     for (double x = 0; x <= size.width; x += 4) {
-      final y = base +
-          amp * math.sin((x / size.width) * freq * 2 * math.pi + phase);
+      final y =
+          base + amp * math.sin((x / size.width) * freq * 2 * math.pi + phase);
       p.lineTo(x, y);
     }
     p.lineTo(size.width, size.height);
@@ -630,7 +726,10 @@ class _LiquidPainter extends CustomPainter {
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [light.withValues(alpha: 0.42), color.withValues(alpha: 0.42)],
+          colors: [
+            light.withValues(alpha: 0.42),
+            color.withValues(alpha: 0.42),
+          ],
         ).createShader(rectBack),
     );
 
