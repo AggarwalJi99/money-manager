@@ -1,119 +1,284 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 
 class FinTrackTheme {
   static ThemeData dark({Color accent = const Color(0xFF8B5CF6)}) {
+    const background = Color(0xFF090A12);
+    const surface = Color(0xFF151625);
+    const foreground = Color(0xFFF4F2FF);
+    const muted = Color(0xFFA5A5BC);
+
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
-      scaffoldBackgroundColor: const Color(0xFF0B0C10),
+      scaffoldBackgroundColor: background,
       colorScheme: ColorScheme.dark(
         primary: accent,
         secondary: accent,
-        surface: const Color(0xFF1B1D22),
+        surface: surface,
+        onSurface: foreground,
+        onSurfaceVariant: muted,
+        outline: const Color(0xFF34344B),
+        surfaceContainerHighest: const Color(0xFF222238),
+      ),
+      textTheme: const TextTheme(
+        displayLarge: TextStyle(
+          color: foreground,
+          fontSize: 34,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -1.2,
+        ),
+        headlineMedium: TextStyle(
+          color: foreground,
+          fontSize: 25,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.6,
+        ),
+        titleLarge: TextStyle(
+          color: foreground,
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.3,
+        ),
+        titleMedium: TextStyle(
+          color: foreground,
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+        ),
+        bodyLarge: TextStyle(color: foreground, fontSize: 15),
+        bodyMedium: TextStyle(color: muted, fontSize: 14),
+        bodySmall: TextStyle(color: muted, fontSize: 12),
+        labelLarge: TextStyle(
+          color: foreground,
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.3,
+        ),
       ),
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.transparent,
+        foregroundColor: foreground,
         elevation: 0,
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
       ),
       cardTheme: const CardThemeData(
-        color: Color(0xFF1B1D22),
+        color: surface,
         elevation: 0,
         margin: EdgeInsets.zero,
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: const Color(0xFF111220),
+        labelStyle: const TextStyle(color: muted),
+        hintStyle: const TextStyle(color: Color(0xFF77788F)),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: Color(0xFF34344B)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: Color(0xFF34344B)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: accent, width: 1.5),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        titleTextStyle: const TextStyle(
+          color: foreground,
+          fontSize: 19,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: const Color(0xFF222238),
+        contentTextStyle: const TextStyle(color: foreground, fontSize: 14),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        textStyle: const TextStyle(color: foreground, fontSize: 14),
+      ),
+      dividerTheme: const DividerThemeData(
+        color: Color(0xFF303047),
+        thickness: 1,
       ),
     );
   }
 
   static ThemeData light({Color accent = const Color(0xFF8B5CF6)}) {
+    const background = Color(0xFFF3F0FA);
+    const surface = Color(0xFFFFFEFF);
+    const foreground = Color(0xFF1D1A30);
+    const muted = Color(0xFF5F5D78);
+
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.light,
-      scaffoldBackgroundColor: const Color(0xFFF5F6FB),
+      scaffoldBackgroundColor: background,
       colorScheme:
           ColorScheme.fromSeed(
             seedColor: accent,
             brightness: Brightness.light,
-            surface: Colors.white,
+            surface: surface,
           ).copyWith(
             primary: accent,
             secondary: accent,
-            onSurface: const Color(0xFF171827),
+            surface: surface,
+            onSurface: foreground,
+            onSurfaceVariant: muted,
+            outline: const Color(0xFFD6D0E8),
+            surfaceContainerHighest: const Color(0xFFEBE7F6),
           ),
       textTheme: const TextTheme(
-        bodyLarge: TextStyle(color: Color(0xFF171827)),
-        bodyMedium: TextStyle(color: Color(0xFF292B3A)),
-        bodySmall: TextStyle(color: Color(0xFF626579)),
+        displayLarge: TextStyle(
+          color: foreground,
+          fontSize: 34,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -1.2,
+        ),
+        headlineMedium: TextStyle(
+          color: foreground,
+          fontSize: 25,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.6,
+        ),
         titleLarge: TextStyle(
-          color: Color(0xFF171827),
-          fontWeight: FontWeight.bold,
+          color: foreground,
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.3,
         ),
         titleMedium: TextStyle(
-          color: Color(0xFF171827),
+          color: foreground,
+          fontSize: 16,
           fontWeight: FontWeight.w600,
+        ),
+        bodyLarge: TextStyle(color: foreground, fontSize: 15),
+        bodyMedium: TextStyle(color: muted, fontSize: 14),
+        bodySmall: TextStyle(color: muted, fontSize: 12),
+        labelLarge: TextStyle(
+          color: foreground,
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.3,
         ),
       ),
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.transparent,
-        foregroundColor: Color(0xFF171827),
+        foregroundColor: foreground,
         elevation: 0,
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
       ),
       cardTheme: const CardThemeData(
-        color: Colors.white,
+        color: surface,
         elevation: 0,
         margin: EdgeInsets.zero,
       ),
-      dividerTheme: const DividerThemeData(
-        color: Color(0xFFE4E5EE),
-        thickness: 1,
-      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: const Color(0xFFF0F1F7),
-        labelStyle: const TextStyle(color: Color(0xFF626579)),
-        hintStyle: const TextStyle(color: Color(0xFF85889A)),
+        fillColor: const Color(0xFFF3F0FA),
+        labelStyle: const TextStyle(color: muted),
+        hintStyle: const TextStyle(color: Color(0xFF817E98)),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFFE0E2EC)),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: Color(0xFFD6D0E8)),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFFE0E2EC)),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: Color(0xFFD6D0E8)),
         ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: accent, width: 1.5),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        titleTextStyle: const TextStyle(
+          color: foreground,
+          fontSize: 19,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: const Color(0xFF282240),
+        contentTextStyle: const TextStyle(color: Colors.white, fontSize: 14),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        textStyle: const TextStyle(color: foreground, fontSize: 14),
+      ),
+      dividerTheme: const DividerThemeData(
+        color: Color(0xFFE0DAEE),
+        thickness: 1,
       ),
     );
   }
 }
 
 class FTColors {
-  static const bg = Color(0xFF0B0C10);
+  static const bg = Color(0xFF090A12);
   static const indigo = Color(0xFF8B5CF6);
-  static const violet = Color(0xFF9B5DE5);
+  static const violet = Color(0xFFA78BFA);
   static const income = Color(0xFF34D399);
-  static const expense = Color(0xFFFF6B6B);
-  static const warn = Color(0xFFFBBF24);
+  static const expense = Color(0xFFFF6B78);
+  static const warn = Color(0xFFF5B942);
   static const info = Color(0xFF60A5FA);
 }
 
-BoxDecoration glassRowDecoration([double radius = 16]) {
+BoxDecoration glassRowDecoration(BuildContext context, [double radius = 16]) {
+  final theme = Theme.of(context);
+  final isDark = theme.brightness == Brightness.dark;
+  final accent = theme.colorScheme.primary;
+
   return BoxDecoration(
-    color: const Color(0xFF1B1D22).withValues(alpha: 0.55),
+    color: isDark
+        ? const Color(0xFF1A1B29).withValues(alpha: 0.62)
+        : Colors.white.withValues(alpha: 0.90),
     gradient: LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: [
-        Colors.white.withValues(alpha: 0.08),
-        Colors.white.withValues(alpha: 0.03),
-      ],
+      colors: isDark
+          ? [
+              Colors.white.withValues(alpha: 0.08),
+              Colors.white.withValues(alpha: 0.025),
+            ]
+          : [
+              Colors.white.withValues(alpha: 0.97),
+              const Color(0xFFF7F4FD).withValues(alpha: 0.90),
+            ],
     ),
     borderRadius: BorderRadius.circular(radius),
-    border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+    border: Border.all(
+      color: isDark
+          ? Colors.white.withValues(alpha: 0.09)
+          : accent.withValues(alpha: 0.14),
+    ),
+    boxShadow: isDark
+        ? null
+        : [
+            BoxShadow(
+              color: const Color(0xFF2B224A).withValues(alpha: 0.045),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
   );
 }
 
@@ -139,40 +304,86 @@ class GlassCard extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final accent = theme.colorScheme.primary;
 
+    final inner = Stack(
+      children: [
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(0.95, -0.92),
+                radius: 1.15,
+                colors: isDark
+                    ? [
+                        accent.withValues(alpha: 0.18),
+                        accent.withValues(alpha: 0.04),
+                        Colors.transparent,
+                      ]
+                    : [
+                        accent.withValues(alpha: 0.105),
+                        accent.withValues(alpha: 0.025),
+                        Colors.transparent,
+                      ],
+                stops: const [0.0, 0.45, 1.0],
+              ),
+            ),
+          ),
+        ),
+        Padding(padding: padding, child: child),
+      ],
+    );
+
     final box = CustomPaint(
       foregroundPainter: _RingPainter(
         borderRadius,
         isDark
             ? [
-                Colors.white.withValues(alpha: 0.30),
+                Colors.white.withValues(alpha: 0.22),
+                accent.withValues(alpha: 0.18),
                 Colors.white.withValues(alpha: 0.05),
-                Colors.white.withValues(alpha: 0.12),
               ]
             : [
-                accent.withValues(alpha: 0.20),
-                Colors.white.withValues(alpha: 0.90),
-                accent.withValues(alpha: 0.10),
+                Colors.white,
+                accent.withValues(alpha: 0.24),
+                const Color(0xFFC4BBE0).withValues(alpha: 0.40),
               ],
       ),
       child: Container(
-        padding: padding,
         decoration: BoxDecoration(
           color: isDark
-              ? const Color(0xFF1B1D22).withValues(alpha: 0.45)
-              : Colors.white.withValues(alpha: 0.90),
+              ? const Color(0xFF151526).withValues(alpha: 0.78)
+              : Colors.white.withValues(alpha: 0.94),
           gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
             colors: isDark
                 ? [
-                    Colors.white.withValues(alpha: 0.10),
-                    Colors.white.withValues(alpha: 0.03),
+                    const Color(0xFF282046).withValues(alpha: 0.60),
+                    const Color(0xFF131322).withValues(alpha: 0.88),
+                    const Color(0xFF0E0F1B).withValues(alpha: 0.94),
                   ]
-                : [Colors.white, accent.withValues(alpha: 0.035)],
+                : [
+                    Colors.white.withValues(alpha: 0.98),
+                    const Color(0xFFF8F6FD).withValues(alpha: 0.93),
+                  ],
           ),
           borderRadius: borderRadius,
+          boxShadow: [
+            BoxShadow(
+              color: isDark
+                  ? Colors.black.withValues(alpha: 0.24)
+                  : accent.withValues(alpha: 0.07),
+              blurRadius: 24,
+              offset: const Offset(0, 10),
+            ),
+            if (!isDark)
+              BoxShadow(
+                color: const Color(0xFF2B224A).withValues(alpha: 0.04),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+          ],
         ),
-        child: child,
+        child: inner,
       ),
     );
 
@@ -223,31 +434,87 @@ class AuroraScaffold extends StatelessWidget {
               end: Alignment.bottomCenter,
               colors: isDark
                   ? const [
-                      Color(0xFF12102B),
-                      Color(0xFF0B0C10),
-                      Color(0xFF0F0D1A),
+                      Color(0xFF17132E),
+                      Color(0xFF090A12),
+                      Color(0xFF10101D),
                     ]
                   : const [
-                      Color(0xFFF4F3FC),
-                      Color(0xFFFAFAFF),
-                      Color(0xFFF0F2F9),
+                      Color(0xFFF1EDFA),
+                      Color(0xFFF8F7FF),
+                      Color(0xFFECEAF8),
                     ],
-              stops: const [0.0, 0.5, 1.0],
+              stops: const [0.0, 0.52, 1.0],
             ),
           ),
         ),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: RadialGradient(
-              center: const Alignment(0.7, -0.95),
-              radius: 1.0,
-              colors: [
-                accent.withValues(alpha: isDark ? 0.14 : 0.09),
-                accent.withValues(alpha: 0),
-              ],
+        if (!isDark) ...[
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(0.80, -0.86),
+                radius: 1.0,
+                colors: [
+                  accent.withValues(alpha: 0.14),
+                  Colors.transparent,
+                ],
+              ),
             ),
+            child: const SizedBox.expand(),
           ),
-        ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(-0.88, -0.10),
+                radius: 0.95,
+                colors: [
+                  const Color(0xFFC7D2FE).withValues(alpha: 0.28),
+                  Colors.transparent,
+                ],
+              ),
+            ),
+            child: const SizedBox.expand(),
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(0.70, 0.85),
+                radius: 1.0,
+                colors: [
+                  const Color(0xFFDDD6FE).withValues(alpha: 0.30),
+                  Colors.transparent,
+                ],
+              ),
+            ),
+            child: const SizedBox.expand(),
+          ),
+        ] else ...[
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(0.72, -0.92),
+                radius: 1.05,
+                colors: [
+                  accent.withValues(alpha: 0.25),
+                  accent.withValues(alpha: 0),
+                ],
+              ),
+            ),
+            child: const SizedBox.expand(),
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(-0.9, 0.72),
+                radius: 0.95,
+                colors: [
+                  accent.withValues(alpha: 0.075),
+                  accent.withValues(alpha: 0),
+                ],
+              ),
+            ),
+            child: const SizedBox.expand(),
+          ),
+        ],
         Scaffold(
           backgroundColor: Colors.transparent,
           appBar: appBar,
@@ -261,194 +528,6 @@ class AuroraScaffold extends StatelessWidget {
   }
 }
 
-class GlassNavBar extends StatelessWidget {
-  final int index;
-  final ValueChanged<int> onChanged;
-
-  const GlassNavBar({super.key, required this.index, required this.onChanged});
-
-  static const _labels = [
-    'Home',
-    'Transactions',
-    'Bills',
-    'Reports',
-    'Settings',
-  ];
-
-  static const _icons = [
-    Icons.home_outlined,
-    Icons.swap_horiz_outlined,
-    Icons.receipt_long_outlined,
-    Icons.insights_outlined,
-    Icons.settings_outlined,
-  ];
-
-  static const _activeIcons = [
-    Icons.home_rounded,
-    Icons.swap_horiz_rounded,
-    Icons.receipt_long_rounded,
-    Icons.insights_rounded,
-    Icons.settings_rounded,
-  ];
-
-  Widget _item(BuildContext context, int i) {
-    final active = i == index;
-    final theme = Theme.of(context);
-    final foreground = theme.colorScheme.onSurface;
-
-    return Semantics(
-      button: true,
-      selected: active,
-      label: _labels[i],
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          if (!active) HapticFeedback.selectionClick();
-          onChanged(i);
-        },
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 280),
-            decoration: BoxDecoration(
-              color: foreground.withValues(alpha: active ? 0 : 0.045),
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(
-                color: foreground.withValues(alpha: active ? 0 : 0.07),
-              ),
-            ),
-            child: Center(
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(end: active ? 1.0 : 0.0),
-                duration: const Duration(milliseconds: 280),
-                curve: Curves.easeOut,
-                builder: (context, t, _) => Icon(
-                  active ? _activeIcons[i] : _icons[i],
-                  size: 23 + 3 * t,
-                  color: Color.lerp(
-                    foreground.withValues(alpha: 0.55),
-                    foreground,
-                    t,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _glowTile(BuildContext context) {
-    final accent = Theme.of(context).colorScheme.primary;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            accent.withValues(alpha: isDark ? 0.60 : 0.24),
-            accent.withValues(alpha: isDark ? 0.18 : 0.10),
-          ],
-        ),
-        border: Border.all(
-          color: accent.withValues(alpha: isDark ? 0.35 : 0.22),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: accent.withValues(alpha: isDark ? 0.35 : 0.12),
-            blurRadius: 22,
-            spreadRadius: -2,
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final accent = theme.colorScheme.primary;
-    final foreground = theme.colorScheme.onSurface;
-
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-        child: Center(
-          heightFactor: 1,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(34),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-                child: CustomPaint(
-                  foregroundPainter: _RingPainter(BorderRadius.circular(34), [
-                    foreground.withValues(alpha: 0.20),
-                    foreground.withValues(alpha: 0.04),
-                    accent.withValues(alpha: 0.22),
-                  ]),
-                  child: Container(
-                    height: 72,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: isDark
-                            ? [
-                                const Color(0xFF1B1836).withValues(alpha: 0.78),
-                                const Color(0xFF0D0C18).withValues(alpha: 0.88),
-                              ]
-                            : [
-                                Colors.white.withValues(alpha: 0.94),
-                                const Color(0xFFF0EFF8).withValues(alpha: 0.96),
-                              ],
-                      ),
-                      borderRadius: BorderRadius.circular(34),
-                    ),
-                    child: LayoutBuilder(
-                      builder: (context, box) {
-                        final slot = box.maxWidth / _labels.length;
-                        return Stack(
-                          children: [
-                            AnimatedPositioned(
-                              duration: const Duration(milliseconds: 340),
-                              curve: Curves.easeOutCubic,
-                              left: index * slot + 6,
-                              top: 8,
-                              width: slot - 12,
-                              height: 56,
-                              child: _glowTile(context),
-                            ),
-                            Positioned.fill(
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  for (var i = 0; i < _labels.length; i++)
-                                    Expanded(child: _item(context, i)),
-                                ],
-                              ),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class GlowFab extends StatelessWidget {
   final VoidCallback onPressed;
   final Widget child;
@@ -457,40 +536,45 @@ class GlowFab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: 'Add',
-      child: Container(
-        width: 60,
-        height: 60,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(22),
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFFA78BFA), Color(0xFF7C3AED)],
-          ),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
-          boxShadow: [
-            BoxShadow(
-              color: FTColors.indigo.withValues(alpha: 0.5),
-              blurRadius: 24,
-              offset: const Offset(0, 8),
-            ),
-          ],
+    final theme = Theme.of(context);
+    final accent = theme.colorScheme.primary;
+    final isDark = theme.brightness == Brightness.dark;
+    final tint = Color.lerp(accent, Colors.white, isDark ? 0.30 : 0.20)!;
+
+    return Container(
+      width: 64,
+      height: 64,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [tint, accent, Color.lerp(accent, Colors.black, 0.12)!],
         ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(22),
-            onTap: () {
-              HapticFeedback.lightImpact();
-              onPressed();
-            },
-            child: IconTheme(
-              data: const IconThemeData(color: Colors.white, size: 28),
-              child: Center(child: child),
-            ),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: isDark ? 0.32 : 0.68),
+          width: 1.2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: accent.withValues(alpha: isDark ? 0.42 : 0.24),
+            blurRadius: 25,
+            spreadRadius: -3,
+            offset: const Offset(0, 9),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(22),
+          onTap: () {
+            HapticFeedback.lightImpact();
+            onPressed();
+          },
+          child: IconTheme(
+            data: const IconThemeData(color: Colors.white, size: 28),
+            child: Center(child: child),
           ),
         ),
       ),
@@ -520,23 +604,29 @@ class _RingPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _RingPainter old) => true;
+  bool shouldRepaint(covariant _RingPainter old) =>
+      old.radius != radius || !listEquals(old.colors, colors);
 }
 
 class GlassCircle extends StatelessWidget {
   final double size;
   final Color glow;
   final Widget child;
+  final bool darkBacking;
 
   const GlassCircle({
     super.key,
     required this.size,
     required this.glow,
     required this.child,
+    this.darkBacking = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final useDarkSurface = darkBacking || isDark;
+
     return Container(
       width: size,
       height: size,
@@ -544,31 +634,40 @@ class GlassCircle extends StatelessWidget {
         shape: BoxShape.circle,
         boxShadow: [
           BoxShadow(
-            color: glow.withValues(alpha: 0.30),
-            blurRadius: size * 0.5,
+            color: useDarkSurface
+                ? (darkBacking ? const Color(0xFF141126) : glow)
+                    .withValues(alpha: isDark ? 0.28 : 0.22)
+                : glow.withValues(alpha: 0.16),
+            blurRadius: size * 0.44,
             spreadRadius: -size * 0.1,
           ),
         ],
       ),
       child: CustomPaint(
         foregroundPainter: _RingPainter(BorderRadius.circular(size / 2), [
-          Colors.white.withValues(alpha: 0.38),
-          Colors.white.withValues(alpha: 0.04),
-          glow.withValues(alpha: 0.45),
+          useDarkSurface
+              ? Colors.white.withValues(alpha: 0.32)
+              : Colors.white.withValues(alpha: 0.95),
+          glow.withValues(alpha: useDarkSurface ? 0.18 : 0.20),
+          useDarkSurface
+              ? Colors.white.withValues(alpha: 0.08)
+              : const Color(0xFF77708F).withValues(alpha: 0.18),
         ]),
         child: ClipOval(
           child: Stack(
             alignment: Alignment.center,
             children: [
-              const DecoratedBox(
+              DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: RadialGradient(
-                    center: Alignment(-0.35, -0.5),
+                    center: const Alignment(-0.35, -0.5),
                     radius: 1.15,
-                    colors: [Color(0xFF2B2748), Color(0xFF0C0B15)],
+                    colors: useDarkSurface
+                        ? [const Color(0xFF242038), const Color(0xFF0C0C16)]
+                        : [const Color(0xFFFFFFFF), const Color(0xFFEBE7F5)],
                   ),
                 ),
-                child: SizedBox.expand(),
+                child: const SizedBox.expand(),
               ),
               Positioned(
                 top: 0,
@@ -584,7 +683,9 @@ class GlassCircle extends StatelessWidget {
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
-                        Colors.white.withValues(alpha: 0.12),
+                        Colors.white.withValues(
+                          alpha: useDarkSurface ? 0.13 : 0.72,
+                        ),
                         Colors.white.withValues(alpha: 0),
                       ],
                     ),
@@ -619,40 +720,75 @@ class LiquidCard extends StatefulWidget {
 }
 
 class _LiquidCardState extends State<LiquidCard>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _wave = AnimationController(
     vsync: this,
     duration: const Duration(seconds: 8),
   )..repeat();
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      if (!_wave.isAnimating) _wave.repeat();
+    } else {
+      _wave.stop();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _wave.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final radius = BorderRadius.circular(28);
-    return SizedBox(
+
+    final lightStart = Color.lerp(widget.color, const Color(0xFF312E81), 0.30)!;
+    final lightEnd = Color.lerp(widget.color, const Color(0xFF181136), 0.56)!;
+
+    return Container(
       height: widget.height,
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: widget.color.withValues(alpha: 0.28),
+                  blurRadius: 28,
+                  offset: const Offset(0, 14),
+                ),
+              ],
+      ),
       child: CustomPaint(
         foregroundPainter: _RingPainter(radius, [
-          Colors.white.withValues(alpha: 0.34),
-          Colors.white.withValues(alpha: 0.05),
-          widget.color.withValues(alpha: 0.45),
+          Colors.white.withValues(alpha: isDark ? 0.34 : 0.55),
+          Colors.white.withValues(alpha: isDark ? 0.05 : 0.14),
+          widget.color.withValues(alpha: 0.55),
         ]),
         child: ClipRRect(
           borderRadius: radius,
           child: Stack(
             fit: StackFit.expand,
             children: [
-              const DecoratedBox(
+              DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [Color(0xFF1B1836), Color(0xFF0D0C18)],
+                    colors: isDark
+                        ? const [Color(0xFF1B1836), Color(0xFF0D0C18)]
+                        : [lightStart, lightEnd],
                   ),
                 ),
               ),
@@ -857,7 +993,7 @@ class _GlassPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 18
-        ..color = Colors.black.withValues(alpha: 0.45)
+        ..color = Colors.black.withValues(alpha: 0.35)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10),
     );
     canvas.drawRect(
@@ -867,7 +1003,7 @@ class _GlassPainter extends CustomPainter {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            Colors.white.withValues(alpha: 0.16),
+            Colors.white.withValues(alpha: 0.18),
             Colors.white.withValues(alpha: 0),
           ],
           stops: const [0.0, 0.45],
@@ -878,4 +1014,321 @@ class _GlassPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _GlassPainter old) => false;
+}
+
+/// Style #6 (Floating Center Button) + Style #2 (Neon Lens Active Glow) dock.
+/// Tab indices stay frozen: 0=Home, 1=Transactions, 2=Bills, 3=Reports, 4=Settings.
+class GlassNavBar extends StatelessWidget {
+  final int index;
+  final ValueChanged<int> onChanged;
+  final VoidCallback onAddPressed;
+
+  const GlassNavBar({
+    super.key,
+    required this.index,
+    required this.onChanged,
+    required this.onAddPressed,
+  });
+
+  static const _labels = ['Home', 'Transactions', 'Bills', 'Reports'];
+  static const _icons = [
+    Icons.home_outlined,
+    Icons.swap_horiz_outlined,
+    Icons.receipt_long_outlined,
+    Icons.insights_outlined,
+  ];
+  static const _activeIcons = [
+    Icons.home_rounded,
+    Icons.swap_horiz_rounded,
+    Icons.receipt_long_rounded,
+    Icons.insights_rounded,
+  ];
+
+  int? get _activeSlot {
+    switch (index) {
+      case 0:
+        return 0;
+      case 1:
+        return 1;
+      case 2:
+        return 3;
+      case 3:
+        return 4;
+      default:
+        return null;
+    }
+  }
+
+  Widget _dockItem(BuildContext context, int tabIdx) {
+    final active = tabIdx == index;
+    final theme = Theme.of(context);
+    final accent = theme.colorScheme.primary;
+    final isDark = theme.brightness == Brightness.dark;
+    final foreground = theme.colorScheme.onSurface;
+
+    return Semantics(
+      button: true,
+      selected: active,
+      label: _labels[tabIdx],
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          if (!active) HapticFeedback.selectionClick();
+          onChanged(tabIdx);
+        },
+        child: Center(
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(end: active ? 1.0 : 0.0),
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOutCubic,
+            builder: (context, t, _) => Icon(
+              active ? _activeIcons[tabIdx] : _icons[tabIdx],
+              size: 23 + 3 * t,
+              color: Color.lerp(
+                foreground.withValues(alpha: 0.56),
+                isDark ? Colors.white : accent,
+                t,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _neonLens(BuildContext context) {
+    final theme = Theme.of(context);
+    final accent = theme.colorScheme.primary;
+    final isDark = theme.brightness == Brightness.dark;
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: isDark
+              ? [
+                  accent.withValues(alpha: 0.44),
+                  accent.withValues(alpha: 0.16),
+                ]
+              : [
+                  accent.withValues(alpha: 0.22),
+                  accent.withValues(alpha: 0.09),
+                ],
+        ),
+        border: Border.all(
+          color: isDark
+              ? Color.lerp(accent, Colors.white, 0.28)!.withValues(alpha: 0.65)
+              : accent.withValues(alpha: 0.48),
+          width: 1.2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: accent.withValues(alpha: isDark ? 0.46 : 0.20),
+            blurRadius: 18,
+            spreadRadius: -2,
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = theme.colorScheme.primary;
+    final foreground = theme.colorScheme.onSurface;
+    final activeSlot = _activeSlot;
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final slot = box.maxWidth / 5;
+                const fabSize = 60.0;
+                const dockHeight = 70.0;
+
+                return SizedBox(
+                  height: 94,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: dockHeight,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(34),
+                            boxShadow: [
+                              BoxShadow(
+                                color: isDark
+                                    ? Colors.black.withValues(alpha: 0.45)
+                                    : const Color(0xFF2B224A)
+                                        .withValues(alpha: 0.12),
+                                blurRadius: 24,
+                                offset: const Offset(0, 10),
+                              ),
+                            ],
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(34),
+                            child: BackdropFilter(
+                              filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                              child: CustomPaint(
+                                foregroundPainter: _RingPainter(
+                                  BorderRadius.circular(34),
+                                  [
+                                    isDark
+                                        ? Colors.white.withValues(alpha: 0.24)
+                                        : Colors.white,
+                                    foreground.withValues(alpha: 0.05),
+                                    accent.withValues(
+                                      alpha: isDark ? 0.30 : 0.26,
+                                    ),
+                                  ],
+                                ),
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: isDark
+                                          ? [
+                                              const Color(0xFF1C1936)
+                                                  .withValues(alpha: 0.84),
+                                              const Color(0xFF0D0C18)
+                                                  .withValues(alpha: 0.92),
+                                            ]
+                                          : [
+                                              Colors.white
+                                                  .withValues(alpha: 0.92),
+                                              const Color(0xFFF3EFFB)
+                                                  .withValues(alpha: 0.96),
+                                            ],
+                                    ),
+                                    borderRadius: BorderRadius.circular(34),
+                                  ),
+                                  child: Stack(
+                                    children: [
+                                      if (activeSlot != null)
+                                        AnimatedPositioned(
+                                          duration:
+                                              const Duration(milliseconds: 320),
+                                          curve: Curves.easeOutCubic,
+                                          left: activeSlot * slot + 5,
+                                          top: 7,
+                                          width: slot - 10,
+                                          height: dockHeight - 14,
+                                          child: _neonLens(context),
+                                        ),
+                                      Positioned.fill(
+                                        child: Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            Expanded(
+                                              child: _dockItem(context, 0),
+                                            ),
+                                            Expanded(
+                                              child: _dockItem(context, 1),
+                                            ),
+                                            const Expanded(
+                                              child: SizedBox.shrink(),
+                                            ),
+                                            Expanded(
+                                              child: _dockItem(context, 2),
+                                            ),
+                                            Expanded(
+                                              child: _dockItem(context, 3),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        top: 0,
+                        left: (box.maxWidth - fabSize) / 2,
+                        width: fabSize,
+                        height: fabSize,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                Color.lerp(accent, Colors.white, 0.24)!,
+                                accent,
+                                Color.lerp(accent, Colors.black, 0.16)!,
+                              ],
+                            ),
+                            border: Border.all(
+                              color: Colors.white.withValues(
+                                alpha: isDark ? 0.35 : 0.92,
+                              ),
+                              width: 2.2,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: accent.withValues(
+                                  alpha: isDark ? 0.56 : 0.38,
+                                ),
+                                blurRadius: 20,
+                                spreadRadius: 1,
+                                offset: const Offset(0, 6),
+                              ),
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.18),
+                                blurRadius: 10,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: Material(
+                            color: Colors.transparent,
+                            shape: const CircleBorder(),
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              onTap: () {
+                                HapticFeedback.lightImpact();
+                                onAddPressed();
+                              },
+                              child: const Center(
+                                child: Icon(
+                                  Icons.add_rounded,
+                                  color: Colors.white,
+                                  size: 30,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
