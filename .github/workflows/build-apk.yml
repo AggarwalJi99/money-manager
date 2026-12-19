@@ -18,6 +18,114 @@ jobs:
         with:
           channel: 'stable'
 
+      - name: Fix FinTrack icon padding
+        run: |
+          python3 -c "import PIL" 2>/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil)
+          python3 - << 'EOF'
+          import os
+          from PIL import Image, ImageChops
+
+          src = "assets/icon/fintrack_logo.png"
+          res = "android/app/src/main/res"
+          if not os.path.exists(src):
+              raise SystemExit(f"Missing {src}")
+
+          img = Image.open(src).convert("RGBA")
+          w, h = img.size
+          resample = getattr(getattr(Image, "Resampling", Image), "LANCZOS")
+
+          # Sample median dark border colour so padding blends seamlessly
+          edges = [img.getpixel((x, 0)) for x in range(w)]
+          edges += [img.getpixel((x, h - 1)) for x in range(w)]
+          edges += [img.getpixel((0, y)) for y in range(h)]
+          edges += [img.getpixel((w - 1, y)) for y in range(h)]
+          opaque = [p[:3] for p in edges if p[3] > 200]
+          pool = [p for p in opaque if sum(p) < 200] or opaque
+          if pool:
+              r = sorted(p[0] for p in pool)[len(pool) // 2]
+              g = sorted(p[1] for p in pool)[len(pool) // 2]
+              b = sorted(p[2] for p in pool)[len(pool) // 2]
+              bg = (r, g, b)
+          else:
+              bg = (6, 10, 36)
+
+          bg_hex = f"#{bg[0]:02X}{bg[1]:02X}{bg[2]:02X}"
+          print(f"Detected background colour: {bg_hex}")
+
+          def faded_logo(target_px):
+              copy = img.copy()
+              copy.thumbnail((target_px, target_px), resample)
+              cw, ch = copy.size
+              fade = max(2, int(min(cw, ch) * 0.08))
+              mask = Image.new("L", (cw, ch), 255)
+              px = mask.load()
+              for y in range(ch):
+                  fy = min(y, ch - 1 - y) / fade
+                  fy = 1.0 if fy > 1.0 else fy
+                  for x in range(cw):
+                      fx = min(x, cw - 1 - x) / fade
+                      fx = 1.0 if fx > 1.0 else fx
+                      px[x, y] = int(255 * min(fx, fy))
+              copy.putalpha(ImageChops.multiply(copy.split()[3], mask))
+              return copy
+
+          def render_icon(size, scale, transparent_bg=False):
+              base = (0, 0, 0, 0) if transparent_bg else bg + (255,)
+              canvas = Image.new("RGBA", (size, size), base)
+              fg = faded_logo(int(size * scale))
+              canvas.alpha_composite(
+                  fg, ((size - fg.width) // 2, (size - fg.height) // 2)
+              )
+              return canvas if transparent_bg else canvas.convert("RGB")
+
+          # 1. Adaptive icon foreground + matching background colour resource
+          os.makedirs(f"{res}/drawable-nodpi", exist_ok=True)
+          render_icon(512, 0.52, transparent_bg=True).save(
+              f"{res}/drawable-nodpi/fintrack_adaptive_fg.png"
+          )
+
+          os.makedirs(f"{res}/values", exist_ok=True)
+          with open(f"{res}/values/fintrack_colors.xml", "w") as f:
+              f.write(
+                  '<?xml version="1.0" encoding="utf-8"?>\n'
+                  '<resources>\n'
+                  f'    <color name="fintrack_icon_bg">{bg_hex}</color>\n'
+                  '</resources>\n'
+              )
+
+          # 2. Adaptive icon XMLs (home screen & Android 12+ splash screen)
+          os.makedirs(f"{res}/mipmap-anydpi-v26", exist_ok=True)
+          adaptive_xml = (
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+              '    <background android:drawable="@color/fintrack_icon_bg"/>\n'
+              '    <foreground android:drawable="@drawable/fintrack_adaptive_fg"/>\n'
+              '</adaptive-icon>\n'
+          )
+          with open(f"{res}/mipmap-anydpi-v26/ic_launcher.xml", "w") as f:
+              f.write(adaptive_xml)
+          with open(f"{res}/mipmap-anydpi-v26/ic_launcher_round.xml", "w") as f:
+              f.write(adaptive_xml)
+
+          # 3. Legacy fallback PNGs
+          sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+          for folder, px in sizes.items():
+              os.makedirs(f"{res}/{folder}", exist_ok=True)
+              legacy = render_icon(px, 0.68, transparent_bg=False)
+              legacy.save(f"{res}/{folder}/ic_launcher.png")
+              round_path = f"{res}/{folder}/ic_launcher_round.png"
+              if os.path.exists(round_path):
+                  legacy.save(round_path)
+
+          print("Icons regenerated cleanly.")
+          EOF
+
       - run: flutter pub get
       - run: flutter build apk --release
 
