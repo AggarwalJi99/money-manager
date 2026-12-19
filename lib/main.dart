@@ -32,21 +32,40 @@ const Map<String, Color> finTrackAccentOptions = {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final prefs = await SharedPreferences.getInstance();
-  final savedTheme = prefs.getString('app_theme_mode') ?? 'dark';
-  final savedAccent = prefs.getString('app_accent_color') ?? 'Purple';
-  finTrackAccentColor.value =
-      finTrackAccentOptions[savedAccent] ?? finTrackAccentOptions['Purple']!;
 
-  finTrackThemeMode.value = ThemeMode.values.firstWhere(
-    (mode) => mode.name == savedTheme,
-    orElse: () => ThemeMode.dark,
-  );
-  await AuthService.instance.initialize();
-  await NotificationService.initialize();
-  await NotificationService.requestPermission();
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final savedTheme = prefs.getString('app_theme_mode') ?? 'dark';
+    final savedAccent = prefs.getString('app_accent_color') ?? 'Purple';
+    finTrackAccentColor.value =
+        finTrackAccentOptions[savedAccent] ?? const Color(0xFF8B5CF6);
+    finTrackThemeMode.value = ThemeMode.values.firstWhere(
+      (mode) => mode.name == savedTheme,
+      orElse: () => ThemeMode.dark,
+    );
+  } catch (e) {
+    debugPrint('Prefs init error: $e');
+  }
+
+  try {
+    await AuthService.instance
+        .initialize()
+        .timeout(const Duration(seconds: 4));
+  } catch (e) {
+    debugPrint('Auth init error: $e');
+  }
+
   runApp(const FinTrackApp());
+
+  try {
+    await NotificationService.initialize();
+    await Future<void>.delayed(const Duration(seconds: 1));
+    await NotificationService.requestPermission();
+  } catch (e) {
+    debugPrint('Notification init error: $e');
+  }
 }
+
 
 class FinTrackApp extends StatelessWidget {
   const FinTrackApp({super.key});
