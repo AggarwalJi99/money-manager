@@ -41,9 +41,16 @@ class AuthService {
   Future<void> initialize() async {
     final prefs = await SharedPreferences.getInstance();
     isOfflineMode.value = prefs.getBool(_offlinePrefKey) ?? false;
-
-    if (!AuthConfig.isConfigured || _initialized) return;
-
+ 
+    if (_initialized) return;
+ 
+    // Read Supabase keys from --dart-define (empty defaults keep offline/
+    // guest mode working when keys are omitted). Never a service_role key.
+    if (!AuthConfig.isConfigured) {
+      _initialized = true;
+      return;
+    }
+ 
     try {
       await Supabase.initialize(
         url: AuthConfig.supabaseUrl,
@@ -63,6 +70,152 @@ class AuthService {
       _initialized = false;
     }
   }
+ 
+  /// Email OTP sign-in / sign-up. Sends a code to the email; the caller then
+  /// opens the Glassy OTP dialog and calls [verifyEmailOtp].
+  Future<AuthResult> signInWithEmailOtp({
+    required String email,
+  }) async {
+    if (!isConfigured || !_initialized) {
+      return const AuthResult(
+        success: false,
+        error:
+            'Cloud sign-in is not configured yet. Tap Continue Offline to keep using FinTrack locally.',
+      );
+    }
+ 
+    try {
+      // signInWithOTP sends an email OTP. For new emails this also creates the
+      // user (Supabase treats it as sign-up when the email is not registered).
+      await Supabase.instance.client.auth.signInWithOtp(
+  email: email.trim(),
+  shouldCreateUser: true,
+);
+      return AuthResult(
+        success: true,
+        message: 'A verification code has been sent to ${email.trim()}.',
+      );
+    } on AuthException catch (e) {
+      return AuthResult(success: false, error: _friendlyError(e.message));
+    } catch (e) {
+      return AuthResult(success: false, error: _friendlyError(e.toString()));
+    }
+  }
+ 
+  /// Verify an Email OTP code (sign-in / sign-up / recovery).
+  Future<AuthResult> verifyEmailOtp({
+    required String email,
+    required String token,
+  }) async {
+    if (!isConfigured || !_initialized) {
+      return const AuthResult(
+        success: false,
+        error: 'Cloud auth is not configured yet.',
+      );
+    }
+ 
+    try {
+      await Supabase.instance.client.auth.verifyOTP(
+  type: OtpType.email,
+  email: email.trim(),
+  token: token,
+);
+      // Refresh current user after verification.
+      final user = Supabase.instance.client.auth.currentUser;
+      currentUser.value = user;
+      if (user != null) {
+        await clearOfflineFlag();
+        return const AuthResult(
+          success: true,
+          message: 'Email verified and signed in.',
+        );
+      }
+      return const AuthResult(
+        success: true,
+        message: 'Email verified. Please sign in.',
+      );
+    } on AuthException catch (e) {
+      return AuthResult(success: false, error: _friendlyError(e.message));
+    } catch (e) {
+      return AuthResult(success: false, error: _friendlyError(e.toString()));
+    }
+  }
+ 
+  /// Resend an Email OTP code.
+  Future<AuthResult> resendEmailOtp({required String email}) async {
+    if (!isConfigured || !_initialized) {
+      return const AuthResult(
+        success: false,
+        error: 'Cloud auth is not configured yet.',
+      );
+    }
+ 
+    try {
+      await Supabase.instance.client.auth.resend(
+        type: OtpType.signup,
+        email: email.trim(),
+      );
+      return AuthResult(
+        success: true,
+        message: 'A new code has been sent to ${email.trim()}.',
+      );
+    } on AuthException catch (e) {
+      return AuthResult(success: false, error: _friendlyError(e.message));
+    } catch (e) {
+      return AuthResult(success: false, error: _friendlyError(e.toString()));
+    }
+  }
+ 
+  /// Set / change password on the SAME user.id (Google or Email-OTP users can
+  /// attach a password directly to their existing account).
+  Future<AuthResult> updatePassword({required String password}) async {
+    if (!isConfigured || !_initialized) {
+      return const AuthResult(
+        success: false,
+        error: 'Cloud auth is not configured yet.',
+      );
+    }
+    if (Supabase.instance.client.auth.currentUser == null) {
+      return const AuthResult(
+        success: false,
+        error: 'You must be signed in to set a password.',
+      );
+    }
+ 
+    try {
+      await Supabase.instance.client.auth.updateUser(
+        UserAttributes(password: password),
+      );
+      return const AuthResult(
+        success: true,
+        message: 'Password set on your account.',
+      );
+    } on AuthException catch (e) {
+      return AuthResult(success: false, error: _friendlyError(e.message));
+    } catch (e) {
+      return AuthResult(success: false, error: _friendlyError(e.toString()));
+    }
+  }
+ 
+  /// Return linked login methods for the current user (e.g. 'google', 'email').
+  Future<List<String>> linkedMethods() async {
+    if (!isConfigured || !_initialized) return const [];
+    try {
+      final user = Supabase.instance.client.auth.currentUser;
+      if (user == null) return const [];
+      final identities = user.identities ?? const [];
+      return identities.map((i) => i.provider).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+ 
+  /// Whether the current user already has a password attached.
+  Future<bool> hasPassword() async {
+    final methods = await linkedMethods();
+    return methods.contains('email');
+  }
+
 
   Future<void> continueOffline() async {
     isOfflineMode.value = true;

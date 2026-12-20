@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
-
+ 
 import 'app_theme.dart';
 import 'auth_service.dart';
+import 'widgets/glassy_otp_dialog.dart';
 
 class LoginScreen extends StatefulWidget {
   final VoidCallback? onAuthenticated;
@@ -75,32 +76,138 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  Future<void> _forgotPassword() async {
+  /// Send an Email OTP to open the Glassy OTP dialog for sign-in / sign-up.
+  Future<void> _handleEmailOtp() async {
     final email = _emailController.text.trim();
     if (email.isEmpty || !email.contains('@')) {
       setState(() {
+        _errorMessage = 'Enter a valid email address to receive a code.';
         _successMessage = null;
-        _errorMessage = 'Enter your email address first to reset your password.';
       });
       return;
     }
-
+ 
     setState(() {
       _isLoading = true;
       _errorMessage = null;
       _successMessage = null;
     });
-
-    final result = await AuthService.instance.resetPassword(email: email);
+ 
+    final result = await AuthService.instance.signInWithEmailOtp(email: email);
     if (!mounted) return;
+    setState(() => _isLoading = false);
+ 
+    if (result.success) {
+      // Open the Glassy OTP verification dialog.
+      await GlassyOtpDialog.show(
+        context,
+        email: email,
+        codeLength: 6,
+        onVerify: (code) async {
+          final res = await AuthService.instance.verifyEmailOtp(
+            email: email,
+            token: code,
+          );
+          if (!mounted) return res.success;
+          if (res.success) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(res.message ?? 'Verified.')),
+            );
+          } else {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(res.error ?? 'Verification failed.')),
+            );
+          }
+          return res.success;
+        },
+        onVerified: (_) {
+          if (!mounted) return;
+          widget.onAuthenticated?.call();
+        },
+        onResend: () async {
+          final res = await AuthService.instance.resendEmailOtp(email: email);
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                res.success
+                    ? 'A new code has been sent to $email.'
+                    : (res.error ?? 'Could not resend code.'),
+              ),
+            ),
+          );
+        },
+      );
+    } else {
+      setState(() => _errorMessage = result.error ?? 'Something went wrong.');
+    }
+  }
+ 
+  /// Forgot Password recovery via Email OTP (no reset-link flow).
+  Future<void> _forgotPassword() async {
+    final email = _emailController.text.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      setState(() {
+        _successMessage = null;
+        _errorMessage = 'Enter your email address first to recover your account.';
+      });
+      return;
+    }
+ 
     setState(() {
-      _isLoading = false;
-      if (result.success) {
-        _successMessage = result.message;
-      } else {
-        _errorMessage = result.error;
-      }
+      _isLoading = true;
+      _errorMessage = null;
+      _successMessage = null;
     });
+ 
+    final result = await AuthService.instance.signInWithEmailOtp(email: email);
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+ 
+    if (result.success) {
+      await GlassyOtpDialog.show(
+        context,
+        email: email,
+        codeLength: 6,
+        onVerify: (code) async {
+          final res = await AuthService.instance.verifyEmailOtp(
+            email: email,
+            token: code,
+          );
+          if (!mounted) return res.success;
+          if (res.success) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(res.message ?? 'Password recovered.')),
+            );
+          } else {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(res.error ?? 'Verification failed.')),
+            );
+          }
+          return res.success;
+        },
+        onVerified: (_) {
+          if (!mounted) return;
+          // After password recovery via OTP, mark the flow complete.
+          widget.onAuthenticated?.call();
+        },
+        onResend: () async {
+          final res = await AuthService.instance.resendEmailOtp(email: email);
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                res.success
+                    ? 'A new code has been sent to $email.'
+                    : (res.error ?? 'Could not resend code.'),
+              ),
+            ),
+          );
+        },
+      );
+    } else {
+      setState(() => _errorMessage = result.error ?? 'Something went wrong.');
+    }
   }
 
   Future<void> _handleGoogleSignIn() async {
@@ -530,6 +637,40 @@ class _LoginScreenState extends State<LoginScreen> {
                                   const SizedBox(width: 10),
                                   Text(
                                     'Continue with Google',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: onSurface,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          SizedBox(
+                            height: 50,
+                            child: OutlinedButton(
+                              onPressed: _isLoading ? null : _handleEmailOtp,
+                              style: OutlinedButton.styleFrom(
+                                side: BorderSide(
+                                  color: onSurface.withValues(alpha: 0.18),
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.mark_email_read_rounded,
+                                    size: 20,
+                                    color: accent,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Text(
+                                    'Sign in with Email OTP',
                                     style: TextStyle(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w600,

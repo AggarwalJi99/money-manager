@@ -1,14 +1,19 @@
 import 'package:flutter/material.dart';
 
-/// Central Supabase configuration. Paste your real URL and anon key here.
-/// Until you do, `isConfigured` returns false and the app runs in local mode.
+/// Central Supabase configuration.
+/// Reads SUPABASE_URL and SUPABASE_ANON_KEY from --dart-define so the app
+/// works in offline/guest mode when the keys are omitted. Never use a
+/// service_role key here.
 class AuthConfig {
-  static const String supabaseUrl = 'https://your-project.supabase.co';
-  static const String supabaseAnonKey = 'your-public-anon-key';
+  static const String supabaseUrl =
+      String.fromEnvironment('SUPABASE_URL', defaultValue: '');
+  static const String supabaseAnonKey =
+      String.fromEnvironment('SUPABASE_ANON_KEY', defaultValue: '');
 
   static bool get isConfigured =>
-      supabaseUrl.contains('supabase.co') &&
+      supabaseUrl.isNotEmpty &&
       supabaseAnonKey.isNotEmpty &&
+      !supabaseUrl.contains('your-project') &&
       !supabaseAnonKey.contains('your-');
 
   static ThemeMode defaultThemeMode = ThemeMode.system;

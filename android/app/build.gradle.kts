@@ -16,25 +16,49 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
+        // FinTrack application ID — kept stable so APKs update in place.
         applicationId = "com.example.money_manager"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
-        // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
-        // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
-        // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
-        // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("release") {
+            val kp = System.getenv("KEYSTORE_PATH")
+                ?: file("key.properties").readProperties()["KEYSTORE_PATH"]?.toString()
+                ?: ""
+            val ksPwd = System.getenv("KEYSTORE_PASSWORD")
+                ?: file("key.properties").readProperties()["KEYSTORE_PASSWORD"]?.toString()
+                ?: ""
+            val kAlias = System.getenv("KEY_ALIAS")
+                ?: file("key.properties").readProperties()["KEY_ALIAS"]?.toString()
+                ?: ""
+            val kPwd = System.getenv("KEY_PASSWORD")
+                ?: file("key.properties").readProperties()["KEY_PASSWORD"]?.toString()
+                ?: ""
+
+            if (kp.isNotEmpty() && ksPwd.isNotEmpty() && kAlias.isNotEmpty() && kPwd.isNotEmpty()) {
+                storeFile = file(kp)
+                storePassword = ksPwd
+                this["keyAlias"] = kAlias
+                this["keyPassword"] = kPwd
+            } else {
+                // Fall back to debug signing for local dev builds when no release vars are present.
+                storeFile = file("${rootProject.projectDir}/debug.keystore")
+                storePassword = "android"
+                this["keyAlias"] = "androiddebugkey"
+                this["keyPassword"] = "android"
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.named("release")
+            minifyEnabled = false
+            shrinkResources = false
         }
     }
 }

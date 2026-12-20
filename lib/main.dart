@@ -12,6 +12,7 @@ import 'app_theme.dart';
 import 'auth_service.dart';
 import 'login_screen.dart';
 import 'notification_service.dart';
+import 'widgets/fitted_amount_text.dart';
 
 final ValueNotifier<ThemeMode> finTrackThemeMode = ValueNotifier<ThemeMode>(
   ThemeMode.dark,
@@ -643,7 +644,7 @@ Widget categoryRow(String category, double amount, double total) {
                 ),
               ),
             ),
-            Text(
+            FittedAmountText(
               '₹${amount.toStringAsFixed(2)}',
               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
             ),
@@ -1832,7 +1833,7 @@ class _HomeScreenState extends State<HomeScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(
+              FittedAmountText(
                 '${transaction.isIncome ? '+' : '-'}₹${transaction.amount.toStringAsFixed(2)}',
                 style: TextStyle(
                   fontSize: 15,
@@ -1841,6 +1842,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ? FTColors.income
                       : FTColors.expense,
                 ),
+                alignment: Alignment.centerRight,
               ),
               if (transaction.date.hour != 0 || transaction.date.minute != 0)
                 Text(
@@ -1898,7 +1900,7 @@ class _HomeScreenState extends State<HomeScreen> {
             style: TextStyle(fontSize: 13, color: mutedOf(context, 0.55)),
           ),
           const SizedBox(height: 2),
-          Text(
+          FittedAmountText(
             hideBalance ? '₹ ••••' : '₹${amount.toStringAsFixed(2)}',
             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
           ),
@@ -1935,9 +1937,12 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             const SizedBox(width: 8),
-            Text(
-              over ? 'Overspent' : 'Remaining',
-              style: const TextStyle(fontSize: 14, color: Colors.white70),
+            Expanded(
+              child: Text(
+                over ? 'Overspent' : 'Remaining',
+                style: const TextStyle(fontSize: 14, color: Colors.white70),
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
             GestureDetector(
               onTap: () => setState(() => hideBalance = !hideBalance),
@@ -1954,7 +1959,8 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
         ),
-        Text(
+        const SizedBox(height: 2),
+        FittedAmountText(
           _money(remaining, sign: true),
           style: TextStyle(
             fontSize: 36,
@@ -1962,11 +1968,13 @@ class _HomeScreenState extends State<HomeScreen> {
             height: 1.1,
             color: over ? FTColors.expense : Colors.white,
           ),
+          alignment: Alignment.centerLeft,
         ),
         const SizedBox(height: 4),
-        Text(
+        FittedAmountText(
           'of ${_money(income)} income',
           style: const TextStyle(fontSize: 13, color: Colors.white70),
+          alignment: Alignment.centerLeft,
         ),
       ],
     );
@@ -1989,33 +1997,70 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(child: _remainingBlock(remaining, income, over)),
+                // Amount column: generous right padding + Expanded so the
+                // amount never collides with the "Left" badge, even for
+                // ₹99,99,99,999.99.
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 14),
+                    child: _remainingBlock(remaining, income, over),
+                  ),
+                ),
+                // 99% Left badge: darker frosted translucent backdrop + blur +
+                // crisp high-contrast text so it stays readable over bright
+                // wave crests and dark backgrounds.
                 Container(
                   width: 84,
                   height: 84,
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.14),
+                    color: Colors.white.withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(28),
                     border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.28),
+                      color: Colors.white.withValues(alpha: 0.34),
                     ),
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        income > 0 ? '${(level * 100).round()}%' : '—',
-                        style: const TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                        ),
-                      ),
-                      const Text(
-                        'Left',
-                        style: TextStyle(fontSize: 12, color: Colors.white70),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.35),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
                       ),
                     ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(28),
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          FittedAmountText(
+                            income > 0 ? '${(level * 100).round()}%' : '—',
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                            alignment: Alignment.center,
+                          ),
+                          const SizedBox(height: 2),
+                          const Text(
+                            'Left',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                              shadows: [
+                                Shadow(
+                                  color: Colors.black,
+                                  offset: Offset(0, 1),
+                                  blurRadius: 2,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -2092,7 +2137,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 style: TextStyle(fontSize: 13, color: mutedOf(context, 0.6)),
               ),
               const SizedBox(height: 2),
-              Text(
+              FittedAmountText(
                 hideBalance ? '₹ ••••' : '₹$money',
                 style: const TextStyle(
                   fontSize: 17,
@@ -2272,9 +2317,10 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           const Spacer(),
-          Text(
+          FittedAmountText(
             '${net < 0 ? '-' : '+'}₹${net.abs().toStringAsFixed(2)}',
             style: TextStyle(fontSize: 13, color: mutedOf(context, 0.55)),
+            alignment: Alignment.centerRight,
           ),
         ],
       ),
@@ -2413,17 +2459,14 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 10),
           Text(label, style: TextStyle(fontSize: 12, color: mutedOf(context))),
           const SizedBox(height: 2),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              _money(value, sign: sign),
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
-                color: valueColor,
-              ),
+          FittedAmountText(
+            _money(value, sign: sign),
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              color: valueColor,
             ),
+            alignment: Alignment.centerLeft,
           ),
         ],
       ),
@@ -2705,13 +2748,13 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 Text(label, style: TextStyle(fontSize: 11, color: color)),
                 const SizedBox(height: 2),
-                Text(
+                FittedAmountText(
                   '₹${amount.toStringAsFixed(2)}',
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
                   ),
-                  overflow: TextOverflow.ellipsis,
+                  alignment: Alignment.centerLeft,
                 ),
               ],
             ),
@@ -3649,7 +3692,7 @@ class _BillsScreenState extends State<BillsScreen> {
                       ],
                     ),
                   ),
-                  Text(
+                  FittedAmountText(
                     '₹${bill.amount.toStringAsFixed(0)}',
                     style: const TextStyle(
                       fontSize: 17,
@@ -3882,13 +3925,14 @@ class _BillsScreenState extends State<BillsScreen> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(
+              FittedAmountText(
                 '₹${invoice.amount.toStringAsFixed(2)}',
                 style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w800,
                   color: onSurface,
                 ),
+                alignment: Alignment.centerRight,
               ),
               PopupMenuButton<String>(
                 icon: Icon(Icons.more_vert_rounded, color: mutedOf(context)),
@@ -4112,7 +4156,7 @@ class BillDetailsScreen extends StatelessWidget {
 
   const BillDetailsScreen({super.key, required this.bill});
 
-  Widget _detailRow(BuildContext context, String label, String value) {
+  Widget _detailRow(BuildContext context, String label, Widget value) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Row(
@@ -4125,11 +4169,7 @@ class BillDetailsScreen extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
+            child: value,
           ),
         ],
       ),
@@ -4169,18 +4209,54 @@ class BillDetailsScreen extends StatelessWidget {
           GlassCard(
             child: Column(
               children: [
-                _detailRow(context, 'Amount', '₹${bill.amount.toStringAsFixed(2)}'),
+                _detailRow(
+                  context,
+                  'Amount',
+                  FittedAmountText(
+                    '₹${bill.amount.toStringAsFixed(2)}',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                    alignment: Alignment.centerRight,
+                  ),
+                ),
                 _detailRow(
                   context,
                   'Vendor',
-                  bill.vendor.isEmpty ? 'Not specified' : bill.vendor,
+                  Text(
+                    bill.vendor.isEmpty ? 'Not specified' : bill.vendor,
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
                 _detailRow(
                   context,
                   'Due Date',
-                  '${bill.dueDate.day}/${bill.dueDate.month}/${bill.dueDate.year}',
+                  Text(
+                    '${bill.dueDate.day}/${bill.dueDate.month}/${bill.dueDate.year}',
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
-                _detailRow(context, 'Status', getBillStatus(bill)),
+                _detailRow(
+                  context,
+                  'Status',
+                  Text(
+                    getBillStatus(bill),
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
