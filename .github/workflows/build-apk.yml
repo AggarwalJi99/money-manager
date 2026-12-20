@@ -43,6 +43,7 @@ jobs:
 
       # Fix FinTrack icon padding (existing step preserved exactly)
       - name: Fix FinTrack icon padding
+        if: false
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil
           python3 - <<'PY'
