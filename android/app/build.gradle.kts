@@ -5,43 +5,64 @@ plugins {
 }
 
 val keyProperties = java.util.Properties()
-val keyPropertiesFile = listOf(
-    file("key.properties"),
-    rootProject.file("key.properties"),
-).firstOrNull { it.exists() }
-if (keyPropertiesFile != null) {
-    keyPropertiesFile.inputStream().use { keyProperties.load(it) }
+val appKeyProps = file("key.properties")
+val rootKeyProps = rootProject.file("key.properties")
+if (appKeyProps.exists()) {
+    val stream = appKeyProps.inputStream()
+    try {
+        keyProperties.load(stream)
+    } finally {
+        stream.close()
+    }
+} else if (rootKeyProps.exists()) {
+    val stream = rootKeyProps.inputStream()
+    try {
+        keyProperties.load(stream)
+    } finally {
+        stream.close()
+    }
 }
 
-val releaseKeystorePath = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
-    ?: keyProperties.getProperty("KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
-    ?: keyProperties.getProperty("storeFile")?.takeIf { it.isNotBlank() }
-    ?: ""
-val releaseKeystorePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
-    ?: keyProperties.getProperty("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
-    ?: keyProperties.getProperty("storePassword")?.takeIf { it.isNotBlank() }
-    ?: ""
-val releaseKeyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() }
-    ?: keyProperties.getProperty("KEY_ALIAS")?.takeIf { it.isNotBlank() }
-    ?: keyProperties.getProperty("keyAlias")?.takeIf { it.isNotBlank() }
-    ?: ""
-val releaseKeyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() }
-    ?: keyProperties.getProperty("KEY_PASSWORD")?.takeIf { it.isNotBlank() }
-    ?: keyProperties.getProperty("keyPassword")?.takeIf { it.isNotBlank() }
-    ?: ""
+fun readSigningValue(
+    props: java.util.Properties,
+    envName: String,
+    propKey1: String,
+    propKey2: String,
+): String {
+    val envVal: String? = System.getenv(envName)
+    if (envVal != null && envVal.isNotBlank()) return envVal.trim()
 
-val resolvedKeystoreFile = releaseKeystorePath
-    .takeIf { it.isNotEmpty() }
-    ?.let { path ->
-        val f = file(path)
-        if (f.exists()) f else rootProject.file(path)
+    val prop1: String? = props.getProperty(propKey1)
+    if (prop1 != null && prop1.isNotBlank()) return prop1.trim()
+
+    val prop2: String? = props.getProperty(propKey2)
+    if (prop2 != null && prop2.isNotBlank()) return prop2.trim()
+
+    return ""
+}
+
+val releaseKeystorePath: String = readSigningValue(keyProperties, "KEYSTORE_PATH", "KEYSTORE_PATH", "storeFile")
+val releaseKeystorePassword: String = readSigningValue(keyProperties, "KEYSTORE_PASSWORD", "KEYSTORE_PASSWORD", "storePassword")
+val releaseKeyAlias: String = readSigningValue(keyProperties, "KEY_ALIAS", "KEY_ALIAS", "keyAlias")
+val releaseKeyPassword: String = readSigningValue(keyProperties, "KEY_PASSWORD", "KEY_PASSWORD", "keyPassword")
+
+val resolvedKeystoreFile: java.io.File? = if (releaseKeystorePath.isNotEmpty()) {
+    val f1: java.io.File = file(releaseKeystorePath)
+    if (f1.exists()) {
+        f1
+    } else {
+        val f2: java.io.File = rootProject.file(releaseKeystorePath)
+        if (f2.exists()) f2 else null
     }
+} else {
+    null
+}
 
-val hasReleaseSigning = resolvedKeystoreFile != null &&
-    resolvedKeystoreFile.exists() &&
-    releaseKeystorePassword.isNotEmpty() &&
-    releaseKeyAlias.isNotEmpty() &&
-    releaseKeyPassword.isNotEmpty()
+val hasReleaseSigning: Boolean =
+    resolvedKeystoreFile != null &&
+        releaseKeystorePassword.isNotEmpty() &&
+        releaseKeyAlias.isNotEmpty() &&
+        releaseKeyPassword.isNotEmpty()
 
 android {
     namespace = "com.example.money_manager"
@@ -65,8 +86,9 @@ android {
 
     signingConfigs {
         if (hasReleaseSigning) {
+            val ksFile: java.io.File = resolvedKeystoreFile!!
             create("release") {
-                storeFile = resolvedKeystoreFile
+                storeFile = ksFile
                 storePassword = releaseKeystorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
