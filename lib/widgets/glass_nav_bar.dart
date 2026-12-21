@@ -1,3 +1,6 @@
+import 'dart:ui' show ImageFilter;
+
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 
@@ -108,7 +111,7 @@ class _GlassNavBarState extends State<GlassNavBar>
     return Semantics(
       button: true,
       selected: active,
-      label: _labels[tabIdx],
+      label: GlassNavBar._labels[tabIdx],
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () {
@@ -123,7 +126,9 @@ class _GlassNavBarState extends State<GlassNavBar>
             builder: (context, _) => Transform.scale(
               scale: scale.value,
               child: Icon(
-                active ? _activeIcons[tabIdx] : _icons[tabIdx],
+                active
+                    ? GlassNavBar._activeIcons[tabIdx]
+                    : GlassNavBar._icons[tabIdx],
                 size: 23,
                 color: Color.lerp(
                   foreground.withValues(alpha: 0.56),
@@ -140,15 +145,15 @@ class _GlassNavBarState extends State<GlassNavBar>
 
   /// Spotlight cone: glowing notch above the active tab plus a downward
   /// translucent trapezoid light cone onto the active icon.
-  Widget _spotlight(BuildContext context, double slotWidth, int activeSlot) {
+  Widget _spotlight(BuildContext context, double slotWidth) {
     final theme = Theme.of(context);
     final accent = theme.colorScheme.primary;
     final isDark = theme.brightness == Brightness.dark;
 
     return CustomPaint(
-      size: Size.fromHeight(70),
+      size: const Size.fromHeight(70),
       painter: _SpotlightPainter(
-        centerX: activeSlot * slotWidth + slotWidth / 2,
+        centerX: slotWidth / 2,
         slotWidth: slotWidth,
         accent: accent,
         isDark: isDark,
@@ -261,12 +266,15 @@ class _GlassNavBarState extends State<GlassNavBar>
                                         ),
                                       // Spotlight cone above active tab.
                                       if (activeSlot != null)
-                                        Positioned(
+                                        AnimatedPositioned(
+                                          duration: const Duration(
+                                              milliseconds: 350),
+                                          curve: Curves.easeOutCubic,
                                           left: activeSlot * slot + 5,
                                           top: 0,
                                           width: slot - 10,
                                           child: _spotlight(
-                                              context, slot - 10, activeSlot),
+                                              context, slot - 10),
                                         ),
                                       Positioned.fill(
                                         child: Row(
@@ -274,23 +282,19 @@ class _GlassNavBarState extends State<GlassNavBar>
                                               CrossAxisAlignment.stretch,
                                           children: [
                                             Expanded(
-                                              child:
-                                                  _dockItem(context, 0),
+                                              child: _dockItem(context, 0),
                                             ),
                                             Expanded(
-                                              child:
-                                                  _dockItem(context, 1),
+                                              child: _dockItem(context, 1),
                                             ),
                                             const Expanded(
                                               child: SizedBox.shrink(),
                                             ),
                                             Expanded(
-                                              child:
-                                                  _dockItem(context, 2),
+                                              child: _dockItem(context, 2),
                                             ),
                                             Expanded(
-                                              child:
-                                                  _dockItem(context, 3),
+                                              child: _dockItem(context, 3),
                                             ),
                                           ],
                                         ),
@@ -421,9 +425,12 @@ class _LiquidGlassPill extends StatelessWidget {
           ),
         ],
       ),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-        child: const SizedBox.expand(),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          child: const SizedBox.expand(),
+        ),
       ),
     );
   }
@@ -448,7 +455,8 @@ class _SpotlightPainter extends CustomPainter {
     final glow = accent.withValues(alpha: isDark ? 0.5 : 0.3);
 
     // Crisp horizontal notch along the top edge above the active tab.
-    final notchRect = Rect.fromLTWH(centerX - slotWidth / 2 + 4, 0, slotWidth - 8, 4);
+    final notchRect =
+        Rect.fromLTWH(centerX - slotWidth / 2 + 4, 0, slotWidth - 8, 4);
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         notchRect,
@@ -532,16 +540,5 @@ class _RingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _RingPainter old) =>
-      old.radius != radius || !const ListEquivalent().equals(old.colors, colors);
-}
-
-/// Simple list-equality helper for the ring painter.
-class ListEquivalent {
-  bool equals(List<Color> a, List<Color> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
+      old.radius != radius || !listEquals(old.colors, colors);
 }
