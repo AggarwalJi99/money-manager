@@ -35,77 +35,55 @@ jobs:
 
       # Decode the keystore from Base64 secret into a temp .jks file (never echo secrets).
       - name: Decode Android keystore
-        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > /tmp/fintrack-release.jks
-          echo "KEYSTORE_PATH=/tmp/fintrack-release.jks" >> $GITHUB_ENV
-          chmod 600 /tmp/fintrack-release.jks
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -di > /tmp/fintrack-release.jks
+            echo "KEYSTORE_PATH=/tmp/fintrack-release.jks" >> "$GITHUB_ENV"
+            chmod 600 /tmp/fintrack-release.jks
+            echo "Release keystore decoded."
+          else
+            echo "ANDROID_KEYSTORE_BASE64 secret not set; build will use debug signing."
+          fi
 
-      # Fix FinTrack icon padding (existing step preserved exactly)
+      # Skipped because mipmap-anydpi-v26 holds XML adaptive icons, not PNGs.
       - name: Fix FinTrack icon padding
         if: false
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil
-          python3 - <<'PY'
-          from PIL import Image
-          import os, glob
-
-          src = "assets/icon/fintrack_logo.png"
-          out_android = "android/app/src/main/res"
-          legacy_sizes = [48, 72, 96, 144, 192]
-          adaptive_sizes = [48, 72, 96, 144, 192]
-
-          def pad_square(im, size, bg="#100C2E"):
-              im = im.convert("RGBA")
-              w, h = im.size
-              scale = min(size / w, size / h) * 0.92
-              nw, nh = max(1, int(w * scale)), max(1, int(h * scale))
-              im = im.resize((nw, nh), Image.LANCZOS)
-              canvas = Image.new("RGBA", (size, size), bg)
-              canvas.paste(im, ((size - nw) // 2, (size - nh) // 2), im)
-              return canvas
-
-          os.makedirs(out_android, exist_ok=True)
-          if os.path.exists(src):
-              im = Image.open(src)
-              # Legacy mipmaps
-              for s in legacy_sizes:
-                  for d in ["mipmap-mdpi", "mipmap-hdpi", "mipmap-xhdpi", "mipmap-xxhdpi", "mipmap-xxxhdpi"]:
-                      mult = {"mdpi":1, "hdpi":1.5, "xhdpi":2, "xxhdpi":3, "xxxhdpi":4}[d.split("-")[1]]
-                      ss = int(s * mult)
-                      pad_square(im, ss).save(os.path.join(out_android, d, "ic_launcher.png"), "PNG")
-              # Adaptive icons
-              for s in adaptive_sizes:
-                  for d in ["mipmap-anydpi-v26"]:
-                      mult = {"mdpi":1, "hdpi":1.5, "xhdpi":2, "xxhdpi":3, "xxxhdpi":4}[d.split("-")[1]]
-                      ss = int(s * mult)
-                      pad_square(im, ss).save(os.path.join(out_android, d, "ic_launcher.png"), "PNG")
-              print("Icon padding fixed for FinTrack.")
-          else:
-              print("Source icon not found, skipping icon padding step.")
-          PY
+          echo "Skipped."
 
       - name: Build APK
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          RELEASE_VERSION: ${{ inputs.release_version }}
         run: |
-          BUILD_ARGS="--release --build-number=$((GITHUB_RUN_NUMBER + 10))"
-          if [ -n "${{ inputs.release_version }}" ]; then
-            BUILD_ARGS="$BUILD_ARGS --build-name=${{ inputs.release_version }}"
+          ARGS=(
+            "--release"
+            "--build-number=$((GITHUB_RUN_NUMBER + 10))"
+            "--dart-define=SUPABASE_URL=${SUPABASE_URL}"
+            "--dart-define=SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}"
+          )
+          if [ -n "$RELEASE_VERSION" ]; then
+            ARGS+=("--build-name=$RELEASE_VERSION")
           fi
-          BUILD_ARGS="$BUILD_ARGS --dart-define=SUPABASE_URL=${SUPABASE_URL} --dart-define=SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}"
-          flutter build apk $BUILD_ARGS
+          flutter build apk "${ARGS[@]}"
 
       - name: Rename APK
         id: rename
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
         run: |
-          if [ -n "${{ inputs.release_version }}" ]; then
-            cp build/app/outputs/flutter-apk/app-release.apk "FinTrack-v${{ inputs.release_version }}.apk"
-            echo "apk_name=FinTrack-v${{ inputs.release_version }}.apk" >> $GITHUB_OUTPUT
+          if [ -n "$RELEASE_VERSION" ]; then
+            cp build/app/outputs/flutter-apk/app-release.apk "FinTrack-v${RELEASE_VERSION}.apk"
+            echo "apk_name=FinTrack-v${RELEASE_VERSION}.apk" >> "$GITHUB_OUTPUT"
           else
             cp build/app/outputs/flutter-apk/app-release.apk "FinTrack-beta.apk"
-            echo "apk_name=FinTrack-beta.apk" >> $GITHUB_OUTPUT
+            echo "apk_name=FinTrack-beta.apk" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/upload-artifact@v4
@@ -114,7 +92,7 @@ jobs:
           path: ${{ steps.rename.outputs.apk_name }}
 
       - name: Publish GitHub Release
-        if: inputs.publish_release == 'true' && inputs.release_version != ''
+        if: inputs.publish_release && inputs.release_version != ''
         uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -124,6 +102,7 @@ jobs:
           body: |
             FinTrack v${{ inputs.release_version }}
 
-            Built with permanent signing — updates install in place over the existing app (user data is preserved).
+            Built from main. When release keystore secrets are set, updates install in place over the previous release build.
           files: ${{ steps.rename.outputs.apk_name }}
           generate_release_notes: false
+             
