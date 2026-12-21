@@ -4,6 +4,45 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val keyProperties = java.util.Properties()
+val keyPropertiesFile = listOf(
+    file("key.properties"),
+    rootProject.file("key.properties"),
+).firstOrNull { it.exists() }
+if (keyPropertiesFile != null) {
+    keyPropertiesFile.inputStream().use { keyProperties.load(it) }
+}
+
+val releaseKeystorePath = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+    ?: keyProperties.getProperty("KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+    ?: keyProperties.getProperty("storeFile")?.takeIf { it.isNotBlank() }
+    ?: ""
+val releaseKeystorePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+    ?: keyProperties.getProperty("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+    ?: keyProperties.getProperty("storePassword")?.takeIf { it.isNotBlank() }
+    ?: ""
+val releaseKeyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() }
+    ?: keyProperties.getProperty("KEY_ALIAS")?.takeIf { it.isNotBlank() }
+    ?: keyProperties.getProperty("keyAlias")?.takeIf { it.isNotBlank() }
+    ?: ""
+val releaseKeyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+    ?: keyProperties.getProperty("KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+    ?: keyProperties.getProperty("keyPassword")?.takeIf { it.isNotBlank() }
+    ?: ""
+
+val resolvedKeystoreFile = releaseKeystorePath
+    .takeIf { it.isNotEmpty() }
+    ?.let { path ->
+        val f = file(path)
+        if (f.exists()) f else rootProject.file(path)
+    }
+
+val hasReleaseSigning = resolvedKeystoreFile != null &&
+    resolvedKeystoreFile.exists() &&
+    releaseKeystorePassword.isNotEmpty() &&
+    releaseKeyAlias.isNotEmpty() &&
+    releaseKeyPassword.isNotEmpty()
+
 android {
     namespace = "com.example.money_manager"
     compileSdk = flutter.compileSdkVersion
@@ -25,40 +64,25 @@ android {
     }
 
     signingConfigs {
-        create("release") {
-            val kp = System.getenv("KEYSTORE_PATH")
-                ?: file("key.properties").readProperties()["KEYSTORE_PATH"]?.toString()
-                ?: ""
-            val ksPwd = System.getenv("KEYSTORE_PASSWORD")
-                ?: file("key.properties").readProperties()["KEYSTORE_PASSWORD"]?.toString()
-                ?: ""
-            val kAlias = System.getenv("KEY_ALIAS")
-                ?: file("key.properties").readProperties()["KEY_ALIAS"]?.toString()
-                ?: ""
-            val kPwd = System.getenv("KEY_PASSWORD")
-                ?: file("key.properties").readProperties()["KEY_PASSWORD"]?.toString()
-                ?: ""
-
-            if (kp.isNotEmpty() && ksPwd.isNotEmpty() && kAlias.isNotEmpty() && kPwd.isNotEmpty()) {
-                storeFile = file(kp)
-                storePassword = ksPwd
-                this["keyAlias"] = kAlias
-                this["keyPassword"] = kPwd
-            } else {
-                // Fall back to debug signing for local dev builds when no release vars are present.
-                storeFile = file("${rootProject.projectDir}/debug.keystore")
-                storePassword = "android"
-                this["keyAlias"] = "androiddebugkey"
-                this["keyPassword"] = "android"
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = resolvedKeystoreFile
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.named("release")
-            minifyEnabled = false
-            shrinkResources = false
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
 }
