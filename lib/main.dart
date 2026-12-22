@@ -8,7 +8,8 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
 
-import 'app_theme.dart';
+import 'app_theme.dart' hide GlassNavBar;
+import 'widgets/glass_nav_bar.dart';
 import 'auth_service.dart';
 import 'login_screen.dart';
 import 'notification_service.dart';

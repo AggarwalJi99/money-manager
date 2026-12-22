@@ -99,7 +99,7 @@ class _LoginScreenState extends State<LoginScreen> {
  
     if (result.success) {
       // Open the Glassy OTP verification dialog.
-      await GlassyOtpDialog.show(
+      final confirmed = await GlassyOtpDialog.show(
         context,
         email: email,
         codeLength: 6,
@@ -120,10 +120,7 @@ class _LoginScreenState extends State<LoginScreen> {
           }
           return res.success;
         },
-        onVerified: (_) {
-          if (!mounted) return;
-          widget.onAuthenticated?.call();
-        },
+        onVerified: (_) {},
         onResend: () async {
           final res = await AuthService.instance.resendEmailOtp(email: email);
           if (!mounted) return;
@@ -138,6 +135,7 @@ class _LoginScreenState extends State<LoginScreen> {
           );
         },
       );
+      if (confirmed && mounted) _finish();
     } else {
       setState(() => _errorMessage = result.error ?? 'Something went wrong.');
     }
@@ -165,7 +163,7 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _isLoading = false);
  
     if (result.success) {
-      await GlassyOtpDialog.show(
+     final confirmed = await GlassyOtpDialog.show(
         context,
         email: email,
         codeLength: 6,
@@ -186,11 +184,7 @@ class _LoginScreenState extends State<LoginScreen> {
           }
           return res.success;
         },
-        onVerified: (_) {
-          if (!mounted) return;
-          // After password recovery via OTP, mark the flow complete.
-          widget.onAuthenticated?.call();
-        },
+        onVerified: (_) {},
         onResend: () async {
           final res = await AuthService.instance.resendEmailOtp(email: email);
           if (!mounted) return;
@@ -205,6 +199,7 @@ class _LoginScreenState extends State<LoginScreen> {
           );
         },
       );
+      if (confirmed && mounted) _finish();
     } else {
       setState(() => _errorMessage = result.error ?? 'Something went wrong.');
     }

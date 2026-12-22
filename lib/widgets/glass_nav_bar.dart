@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart' show listEquals;
@@ -5,14 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 
 /// FinTrack bottom navigation bar: liquid glass pill + spotlight cone.
-///
-/// Keeps the exact 4 tabs (Home, Transactions, Bills, Reports) plus the
-/// raised center `+` button with unchanged tap target and behavior.
-///
-/// The accent color is taken from `Theme.of(context).colorScheme.primary`,
-/// which is `finTrackAccentColor` (FinTrackApp rebuilds the theme whenever
-/// `finTrackAccentColor` changes), so the bar stays reactive to accent and
-/// theme mode without a circular import of `main.dart`.
 class GlassNavBar extends StatefulWidget {
   final int index;
   final ValueChanged<int> onChanged;
@@ -62,6 +55,7 @@ class GlassNavBar extends StatefulWidget {
 class _GlassNavBarState extends State<GlassNavBar>
     with SingleTickerProviderStateMixin {
   late final AnimationController _pulse;
+  late final Animation<double> _iconScale;
   int? _lastSlot;
 
   @override
@@ -69,16 +63,24 @@ class _GlassNavBarState extends State<GlassNavBar>
     super.initState();
     _pulse = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 300),
+      duration: const Duration(milliseconds: 380),
     );
+    _iconScale = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 1.0, end: 1.2)
+            .chain(CurveTween(curve: Curves.easeOutCubic)),
+        weight: 45,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 1.2, end: 1.0)
+            .chain(CurveTween(curve: Curves.easeInOutCubic)),
+        weight: 55,
+      ),
+    ]).animate(_pulse);
     _lastSlot = _slotFor(widget.index);
   }
 
   int? _slotFor(int index) => widget._activeSlot(index);
-
-  void _pulseActive() {
-    _pulse.forward(from: 0);
-  }
 
   @override
   void didUpdateWidget(covariant GlassNavBar oldWidget) {
@@ -86,7 +88,7 @@ class _GlassNavBarState extends State<GlassNavBar>
     final slot = _slotFor(widget.index);
     if (slot != _lastSlot) {
       _lastSlot = slot;
-      _pulseActive();
+      _pulse.forward(from: 0);
     }
   }
 
@@ -103,11 +105,6 @@ class _GlassNavBarState extends State<GlassNavBar>
     final isDark = theme.brightness == Brightness.dark;
     final foreground = theme.colorScheme.onSurface;
 
-    // Scale pulse: 1.0 -> 1.04 -> 1.0 on activation, subtle idle breath.
-    final scale = Tween<double>(begin: 1.0, end: active ? 1.04 : 1.0).animate(
-      CurvedAnimation(parent: _pulse, curve: Curves.easeOutCubic),
-    );
-
     return Semantics(
       button: true,
       selected: active,
@@ -122,19 +119,20 @@ class _GlassNavBarState extends State<GlassNavBar>
         },
         child: Center(
           child: AnimatedBuilder(
-            animation: scale,
-            builder: (context, _) => Transform.scale(
-              scale: scale.value,
-              child: Icon(
-                active
-                    ? GlassNavBar._activeIcons[tabIdx]
-                    : GlassNavBar._icons[tabIdx],
-                size: 23,
-                color: Color.lerp(
-                  foreground.withValues(alpha: 0.56),
-                  isDark ? Colors.white : accent,
-                  active ? 1.0 : 0.0,
-                ),
+            animation: _iconScale,
+            builder: (context, child) => Transform.scale(
+              scale: active ? _iconScale.value : 1.0,
+              child: child,
+            ),
+            child: Icon(
+              active
+                  ? GlassNavBar._activeIcons[tabIdx]
+                  : GlassNavBar._icons[tabIdx],
+              size: 23,
+              color: Color.lerp(
+                foreground.withValues(alpha: 0.56),
+                isDark ? Colors.white : accent,
+                active ? 1.0 : 0.0,
               ),
             ),
           ),
@@ -143,8 +141,6 @@ class _GlassNavBarState extends State<GlassNavBar>
     );
   }
 
-  /// Spotlight cone: glowing notch above the active tab plus a downward
-  /// translucent trapezoid light cone onto the active icon.
   Widget _spotlight(BuildContext context, double slotWidth) {
     final theme = Theme.of(context);
     final accent = theme.colorScheme.primary;
@@ -252,29 +248,50 @@ class _GlassNavBarState extends State<GlassNavBar>
                                       if (activeSlot != null)
                                         AnimatedPositioned(
                                           duration: const Duration(
-                                              milliseconds: 350),
+                                            milliseconds: 360,
+                                          ),
                                           curve: Curves.easeOutCubic,
                                           left: activeSlot * slot + 5,
                                           top: 7,
                                           width: slot - 10,
                                           height: dockHeight - 14,
-                                          child: _LiquidGlassPill(
-                                            accent: accent,
-                                            isDark: isDark,
-                                            stretch: activeSlot != _lastSlot,
+                                          child: AnimatedBuilder(
+                                            animation: _pulse,
+                                            builder: (context, child) {
+                                              final wave = math.sin(
+                                                _pulse.value * math.pi,
+                                              );
+                                              return Transform(
+                                                alignment: Alignment.center,
+                                                transform:
+                                                    Matrix4.diagonal3Values(
+                                                  1.0 + 0.16 * wave,
+                                                  1.0 - 0.10 * wave,
+                                                  1.0,
+                                                ),
+                                                child: child,
+                                              );
+                                            },
+                                            child: _LiquidGlassPill(
+                                              accent: accent,
+                                              isDark: isDark,
+                                            ),
                                           ),
                                         ),
                                       // Spotlight cone above active tab.
                                       if (activeSlot != null)
                                         AnimatedPositioned(
                                           duration: const Duration(
-                                              milliseconds: 350),
+                                            milliseconds: 360,
+                                          ),
                                           curve: Curves.easeOutCubic,
                                           left: activeSlot * slot + 5,
                                           top: 0,
                                           width: slot - 10,
                                           child: _spotlight(
-                                              context, slot - 10),
+                                            context,
+                                            slot - 10,
+                                          ),
                                         ),
                                       Positioned.fill(
                                         child: Row(
@@ -307,7 +324,7 @@ class _GlassNavBarState extends State<GlassNavBar>
                           ),
                         ),
                       ),
-                      // Raised center `+` button (tap target & behavior unchanged).
+                      // Raised center `+` button.
                       Positioned(
                         top: 0,
                         left: (box.maxWidth - fabSize) / 2,
@@ -379,17 +396,13 @@ class _GlassNavBarState extends State<GlassNavBar>
   }
 }
 
-/// Luminous translucent glass capsule that glides behind the active tab and
-/// subtly stretches when hopping to a new slot.
 class _LiquidGlassPill extends StatelessWidget {
   final Color accent;
   final bool isDark;
-  final bool stretch;
 
   const _LiquidGlassPill({
     required this.accent,
     required this.isDark,
-    this.stretch = false,
   });
 
   @override
@@ -436,7 +449,6 @@ class _LiquidGlassPill extends StatelessWidget {
   }
 }
 
-/// Spotlight cone painted above the active tab with a downward light cone.
 class _SpotlightPainter extends CustomPainter {
   final double centerX;
   final double slotWidth;
@@ -454,14 +466,10 @@ class _SpotlightPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final glow = accent.withValues(alpha: isDark ? 0.5 : 0.3);
 
-    // Crisp horizontal notch along the top edge above the active tab.
     final notchRect =
         Rect.fromLTWH(centerX - slotWidth / 2 + 4, 0, slotWidth - 8, 4);
     canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        notchRect,
-        const Radius.circular(2),
-      ),
+      RRect.fromRectAndRadius(notchRect, const Radius.circular(2)),
       Paint()
         ..shader = LinearGradient(
           colors: [
@@ -473,7 +481,6 @@ class _SpotlightPainter extends CustomPainter {
         ).createShader(notchRect),
     );
 
-    // Downward translucent trapezoid light cone onto the active icon.
     final cone = Path()
       ..moveTo(centerX - slotWidth * 0.35, 4)
       ..lineTo(centerX + slotWidth * 0.35, 4)
@@ -496,7 +503,6 @@ class _SpotlightPainter extends CustomPainter {
         ).createShader(Rect.fromLTWH(0, 0, size.width, size.height)),
     );
 
-    // Soft rim highlight under the notch.
     canvas.drawArc(
       Rect.fromLTWH(centerX - slotWidth * 0.45, 0, slotWidth * 0.9, 10),
       3.14159,
@@ -516,7 +522,6 @@ class _SpotlightPainter extends CustomPainter {
       old.isDark != isDark;
 }
 
-/// Reused ring painter for the dock capsule border.
 class _RingPainter extends CustomPainter {
   final BorderRadius radius;
   final List<Color> colors;
