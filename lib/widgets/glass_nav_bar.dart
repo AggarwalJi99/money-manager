@@ -407,48 +407,28 @@ class _LiquidGlassPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return DecoratedBox(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
+        gradient: RadialGradient(
+          radius: 0.5,
           colors: isDark
               ? [
-                  accent.withValues(alpha: 0.44),
-                  accent.withValues(alpha: 0.16),
+                  accent.withValues(alpha: 0.30),
+                  accent.withValues(alpha: 0.10),
+                  Colors.transparent,
                 ]
               : [
-                  accent.withValues(alpha: 0.22),
-                  accent.withValues(alpha: 0.09),
+                  accent.withValues(alpha: 0.18),
+                  accent.withValues(alpha: 0.05),
+                  Colors.transparent,
                 ],
-        ),
-        border: Border.all(
-          color: isDark
-              ? Color.lerp(accent, Colors.white, 0.28)!
-                  .withValues(alpha: 0.65)
-              : accent.withValues(alpha: 0.48),
-          width: 1.2,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: accent.withValues(alpha: isDark ? 0.46 : 0.20),
-            blurRadius: 18,
-            spreadRadius: -2,
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-          child: const SizedBox.expand(),
+          stops: const [0.0, 0.55, 1.0],
         ),
       ),
+      child: const SizedBox.expand(),
     );
   }
 }
-
 class _SpotlightPainter extends CustomPainter {
   final double centerX;
   final double slotWidth;

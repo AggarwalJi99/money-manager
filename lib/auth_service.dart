@@ -151,10 +151,7 @@ class AuthService {
     }
  
     try {
-      await Supabase.instance.client.auth.resend(
-        type: OtpType.signup,
-        email: email.trim(),
-      );
+      await Supabase.instance.client.auth.signInWithOtp(email: email.trim(), shouldCreateUser: true);
       return AuthResult(
         success: true,
         message: 'A new code has been sent to ${email.trim()}.',
@@ -317,10 +314,10 @@ class AuthService {
     }
 
     try {
-      await Supabase.instance.client.auth.resetPasswordForEmail(email.trim());
+      await Supabase.instance.client.auth.resetPasswordForEmail(email.trim(), redirectTo: kIsWeb ? null : 'io.supabase.fintrack://login-callback');
       return AuthResult(
         success: true,
-        message: 'Password reset link sent to \${email.trim()}.',
+        message: 'Password reset link sent to ${email.trim()}.',
       );
     } on AuthException catch (e) {
       return AuthResult(success: false, error: _friendlyError(e.message));
@@ -338,9 +335,7 @@ class AuthService {
     }
 
     try {
-      final launched = await Supabase.instance.client.auth.signInWithOAuth(
-        OAuthProvider.google,
-      );
+      final launched = await Supabase.instance.client.auth.signInWithOAuth(OAuthProvider.google, redirectTo: kIsWeb ? null : 'io.supabase.fintrack://login-callback', authScreenLaunchMode: kIsWeb ? LaunchMode.platformDefault : LaunchMode.externalApplication);
       if (launched) {
         return const AuthResult(
           success: true,
