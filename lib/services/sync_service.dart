@@ -26,17 +26,20 @@ String generateUuidV4() {
 /// Offline-first bi-directional cloud sync service for FinTrack.
 ///
 /// Key guarantees:
-/// - Does NOT call Supabase.initialize() (owned solely by AuthService).
+/// - Does NOT call `Supabase.initialize()` (owned solely by AuthService).
 /// - Uses user-scoped SharedPreferences keys so accounts never leak data:
-///     transactions_<userId>, bills_<userId>, invoices_<userId>,
-///     custom_expense_categories_<userId>, pending_sync_<userId>
+///     `transactions_<userId>`, `bills_<userId>`, `invoices_<userId>`,
+///     `custom_expense_categories_<userId>`, `pending_sync_<userId>`
 /// - Queues offline mutations persistently and flushes BEFORE pulling server data.
-/// - Preserves client_id on upsert (onConflict: 'client_id') for zero duplicates.
-/// - Deletes both remotely and locally scoped to auth.uid() + client_id.
+/// - Preserves `client_id` on upsert (`onConflict: 'client_id'`) for zero duplicates.
+/// - Isolates each table during sync and adds timeouts so one slow/failing table
+///   cannot stall the UI or hide the real Supabase error.
 /// - On Sign Out, clears the outgoing user's local cache and pending queue.
 class SyncService {
   SyncService._();
   static final SyncService instance = SyncService._();
+
+  static const Duration _requestTimeout = Duration(seconds: 12);
 
   bool _supabaseReady = false;
   bool _isFlushing = false;
@@ -49,8 +52,9 @@ class SyncService {
   final ValueNotifier<int> pendingCount = ValueNotifier<int>(0);
   final ValueNotifier<DateTime?> lastSyncedAt = ValueNotifier<DateTime?>(null);
   final ValueNotifier<String?> lastError = ValueNotifier<String?>(null);
+  final ValueNotifier<bool> lastErrorIsOffline = ValueNotifier<bool>(false);
 
-  /// Incremented after every successful pull so HomeScreen reloads scoped data.
+  /// Incremented after every pull that updated at least one table.
   final ValueNotifier<int> dataVersion = ValueNotifier<int>(0);
 
   void markSupabaseReady(bool ready) {
@@ -63,6 +67,36 @@ class SyncService {
   static String scopedKey(String base, String? userId) {
     if (userId == null || userId.isEmpty) return base;
     return '${base}_$userId';
+  }
+
+  bool _looksOffline(Object error) {
+    if (error is TimeoutException) return true;
+    final lower = error.toString().toLowerCase();
+    return lower.contains('socketexception') ||
+        lower.contains('failed host lookup') ||
+        lower.contains('network is unreachable') ||
+        lower.contains('connection refused') ||
+        lower.contains('connection reset') ||
+        lower.contains('connection closed') ||
+        lower.contains('software caused connection abort');
+  }
+
+  String _formatError(String scope, Object error) {
+    if (error is PostgrestException) {
+      final code = error.code != null && error.code!.isNotEmpty
+          ? ' (${error.code})'
+          : '';
+      return '$scope$code: ${error.message}';
+    }
+    if (error is TimeoutException) {
+      return '$scope: request timed out (${_requestTimeout.inSeconds}s).';
+    }
+    if (_looksOffline(error)) {
+      return '$scope: no internet connection.';
+    }
+    final text = error.toString();
+    final trimmed = text.length > 140 ? '${text.substring(0, 140)}…' : text;
+    return '$scope: $trimmed';
   }
 
   /// Called when a user signs in or restores an active session.
@@ -89,6 +123,7 @@ class SyncService {
     pendingCount.value = 0;
     lastSyncedAt.value = null;
     lastError.value = null;
+    lastErrorIsOffline.value = false;
     isSyncing.value = false;
 
     if (outgoingUserId != null && outgoingUserId.isNotEmpty) {
@@ -153,7 +188,7 @@ class SyncService {
     }
   }
 
-  /// Queue and attempt to push an upsert to Supabase ('transactions', 'bills', or 'invoices').
+  /// Queue and attempt to push an upsert to Supabase (`transactions`, `bills`, or `invoices`).
   Future<void> upsertRecord({
     required String table,
     required String clientId,
@@ -166,7 +201,6 @@ class SyncService {
       ..['user_id'] = userId
       ..['client_id'] = clientId;
 
-    // Replace any older queued mutation for the same table + client_id.
     _pendingQueue.removeWhere(
       (item) => item['table'] == table && item['client_id'] == clientId,
     );
@@ -184,7 +218,7 @@ class SyncService {
     }
   }
 
-  /// Queue and attempt to push a delete to Supabase ('transactions', 'bills', or 'invoices').
+  /// Queue and attempt to push a delete to Supabase (`transactions`, `bills`, or `invoices`).
   Future<void> deleteRecord({
     required String table,
     required String clientId,
@@ -209,10 +243,16 @@ class SyncService {
   }
 
   /// Full manual or automatic sync: flush pending writes first, then pull all tables.
+  ///
+  /// Each table runs in its own try/catch so one missing table/column reports its
+  /// exact error without blocking the remaining tables.
   Future<bool> syncNow() async {
     final userId = _userId;
     if (userId == null || !isConfigured) {
-      lastError.value = isConfigured ? 'Not signed in.' : 'Cloud sync unavailable offline.';
+      lastErrorIsOffline.value = !isConfigured;
+      lastError.value = isConfigured
+          ? 'Not signed in.'
+          : 'Cloud sync unavailable in local mode.';
       return false;
     }
     if (_isSyncInFlight) return false;
@@ -220,28 +260,64 @@ class SyncService {
     _isSyncInFlight = true;
     isSyncing.value = true;
     lastError.value = null;
+    lastErrorIsOffline.value = false;
+
+    final errors = <String>[];
+    var allOffline = true;
+    var anyPullSucceeded = false;
+
+    void recordError(String scope, Object e) {
+      if (!_looksOffline(e)) allOffline = false;
+      final formatted = _formatError(scope, e);
+      errors.add(formatted);
+      debugPrint('SyncService error — $formatted');
+    }
 
     try {
-      await _flushQueue(userId);
+      final flushError = await _flushQueue(userId);
       if (_userId != userId) return false;
-
-      await _pullTransactions(userId);
-      if (_userId != userId) return false;
-
-      await _pullBills(userId);
-      if (_userId != userId) return false;
-
-      await _pullInvoices(userId);
-      if (_userId != userId) return false;
-
-      await _saveLastSynced(userId, DateTime.now());
-      dataVersion.value++;
-      return true;
-    } catch (e) {
-      if (_userId == userId) {
-        lastError.value = 'Sync paused — changes stay saved locally.';
+      if (flushError != null) {
+        if (!flushError.$2) allOffline = false;
+        errors.add(flushError.$1);
       }
-      debugPrint('SyncService.syncNow error: $e');
+
+      try {
+        await _pullTransactions(userId);
+        anyPullSucceeded = true;
+      } catch (e) {
+        recordError('transactions', e);
+      }
+      if (_userId != userId) return false;
+
+      try {
+        await _pullBills(userId);
+        anyPullSucceeded = true;
+      } catch (e) {
+        recordError('bills', e);
+      }
+      if (_userId != userId) return false;
+
+      try {
+        await _pullInvoices(userId);
+        anyPullSucceeded = true;
+      } catch (e) {
+        recordError('invoices', e);
+      }
+      if (_userId != userId) return false;
+
+      if (anyPullSucceeded) {
+        dataVersion.value++;
+      }
+
+      if (errors.isEmpty) {
+        await _saveLastSynced(userId, DateTime.now());
+        lastError.value = null;
+        lastErrorIsOffline.value = false;
+        return true;
+      }
+
+      lastErrorIsOffline.value = allOffline;
+      lastError.value = errors.join('\n');
       return false;
     } finally {
       _isSyncInFlight = false;
@@ -251,8 +327,8 @@ class SyncService {
     }
   }
 
-  Future<void> _flushQueue(String userId) async {
-    if (_isFlushing || _pendingQueue.isEmpty || !isConfigured) return;
+  Future<(String, bool)?> _flushQueue(String userId) async {
+    if (_isFlushing || _pendingQueue.isEmpty || !isConfigured) return null;
     _isFlushing = true;
     try {
       final client = Supabase.instance.client;
@@ -277,22 +353,34 @@ class SyncService {
           );
           payload['user_id'] = userId;
           payload['client_id'] = clientId;
-          await client.from(table).upsert(payload, onConflict: 'client_id');
+          await client
+              .from(table)
+              .upsert(payload, onConflict: 'client_id')
+              .timeout(_requestTimeout);
         } else if (op == 'delete') {
           await client
               .from(table)
               .delete()
               .eq('user_id', userId)
-              .eq('client_id', clientId);
+              .eq('client_id', clientId)
+              .timeout(_requestTimeout);
         }
 
         if (_userId != userId) break;
         _pendingQueue.removeAt(0);
         await _savePendingQueue(userId);
       }
+      return null;
     } catch (e) {
-      lastError.value = 'Offline — ${_pendingQueue.length} change(s) pending.';
-      debugPrint('SyncService._flushQueue error: $e');
+      final isOffline = _looksOffline(e);
+      final failedTable = _pendingQueue.isNotEmpty
+          ? (_pendingQueue.first['table']?.toString() ?? 'upload')
+          : 'upload';
+      final msg = _formatError('push $failedTable', e);
+      lastErrorIsOffline.value = isOffline;
+      lastError.value = msg;
+      debugPrint('SyncService._flushQueue error: $msg');
+      return (msg, isOffline);
     } finally {
       _isFlushing = false;
     }
@@ -311,13 +399,13 @@ class SyncService {
         .from('transactions')
         .select()
         .eq('user_id', userId)
-        .order('date', ascending: false);
+        .order('date', ascending: false)
+        .timeout(_requestTimeout);
 
     final pendingIds = _pendingIdsFor('transactions', userId);
     final prefs = await SharedPreferences.getInstance();
     final key = scopedKey('transactions', userId);
 
-    // Preserve any local rows that still have unsynced pending mutations.
     final preserved = <Map<String, dynamic>>[];
     if (pendingIds.isNotEmpty) {
       final existing = prefs.getStringList(key) ?? const [];
@@ -364,7 +452,8 @@ class SyncService {
         .from('bills')
         .select()
         .eq('user_id', userId)
-        .order('due_date', ascending: false);
+        .order('due_date', ascending: false)
+        .timeout(_requestTimeout);
 
     final pendingIds = _pendingIdsFor('bills', userId);
     final prefs = await SharedPreferences.getInstance();
@@ -412,7 +501,8 @@ class SyncService {
         .from('invoices')
         .select()
         .eq('user_id', userId)
-        .order('due_date', ascending: false);
+        .order('due_date', ascending: false)
+        .timeout(_requestTimeout);
 
     final pendingIds = _pendingIdsFor('invoices', userId);
     final prefs = await SharedPreferences.getInstance();
@@ -442,7 +532,8 @@ class SyncService {
         'clientId': cid,
         'customerName': m['customer_name']?.toString() ?? '',
         'amount': (m['amount'] as num?)?.toDouble() ?? 0.0,
-        'issueDate': m['issue_date']?.toString() ?? DateTime.now().toIso8601String(),
+        'issueDate':
+            m['issue_date']?.toString() ?? DateTime.now().toIso8601String(),
         'dueDate': m['due_date']?.toString() ?? DateTime.now().toIso8601String(),
         'note': m['note']?.toString() ?? '',
         'isPaid': m['is_paid'] == true,
@@ -450,7 +541,8 @@ class SyncService {
     }
 
     for (final localItem in preserved) {
-      final cid = (localItem['clientId'] as String?) ?? (localItem['id'] as String?);
+      final cid =
+          (localItem['clientId'] as String?) ?? (localItem['id'] as String?);
       if (cid != null && cid.isNotEmpty) merged[cid] = localItem;
     }
 
