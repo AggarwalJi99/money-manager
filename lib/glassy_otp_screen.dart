@@ -168,7 +168,7 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
         });
       }
     } else if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive) {
+        state == AppLifecycleState.hidden) {
       _pulse.stop();
       _spin.stop();
     }
@@ -303,6 +303,7 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
       return;
     }
 
+    final spinTimer = Stopwatch()..start();
     setState(() {
       _verifying = true;
       _error = null;
@@ -320,11 +321,17 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
     }
 
     if (!mounted) return;
-    _spin.stop();
 
     if (ok) {
+      final remainingMs = 450 - spinTimer.elapsedMilliseconds;
+      if (remainingMs > 0) {
+        await Future<void>.delayed(Duration(milliseconds: remainingMs));
+        if (!mounted) return;
+      }
+      _spin.stop();
       _markVerified();
     } else {
+      _spin.stop();
       _textController.clear();
       setState(() {
         _verifying = false;
@@ -390,8 +397,8 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
             : 0.16 + _pulse.value * 0.18;
 
         return SizedBox(
-          width: 96,
-          height: 96,
+          width: 100,
+          height: 100,
           child: Stack(
             alignment: Alignment.center,
             children: [
@@ -399,15 +406,17 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
               Transform.scale(
                 scale: haloScale,
                 child: Container(
-                  width: 74,
-                  height: 74,
+                  width: 76,
+                  height: 76,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     boxShadow: [
                       BoxShadow(
-                        color: activeColor.withValues(alpha: haloOpacity),
-                        blurRadius: 28,
-                        spreadRadius: 4,
+                        color: activeColor.withValues(
+                          alpha: (haloOpacity + 0.10).clamp(0.0, 0.85),
+                        ),
+                        blurRadius: 30,
+                        spreadRadius: 6,
                       ),
                     ],
                   ),
@@ -416,10 +425,10 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
               // Rotating sweep arc while verifying
               if (_verifying)
                 CustomPaint(
-                  size: const Size(82, 82),
+                  size: const Size(86, 86),
                   painter: _VerifyRingPainter(
                     progress: _spin.value,
-                    color: accent,
+                    color: Color.lerp(accent, Colors.white, 0.20) ?? accent,
                   ),
                 ),
               // Core glass circle badge
@@ -970,12 +979,12 @@ class _VerifyRingPainter extends CustomPainter {
     canvas.drawArc(
       rect.deflate(2),
       startAngle,
-      math.pi * 0.85,
+      math.pi * 0.9,
       false,
       Paint()
         ..color = color
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.0
+        ..strokeWidth = 3.6
         ..strokeCap = StrokeCap.round,
     );
   }
