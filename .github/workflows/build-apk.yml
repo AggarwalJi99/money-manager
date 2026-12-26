@@ -129,11 +129,11 @@ jobs:
           PY
           grep -n "android:icon\|android:roundIcon" android/app/src/main/AndroidManifest.xml || true
 
-
       - name: Build APK
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
@@ -144,6 +144,7 @@ jobs:
             "--build-number=$((GITHUB_RUN_NUMBER + 10))"
             "--dart-define=SUPABASE_URL=${SUPABASE_URL}"
             "--dart-define=SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}"
+            "--dart-define=GOOGLE_OAUTH_CLIENT_ID=${GOOGLE_OAUTH_CLIENT_ID}"
           )
           if [ -n "$RELEASE_VERSION" ]; then
             ARGS+=("--build-name=$RELEASE_VERSION")
@@ -182,4 +183,3 @@ jobs:
             Built from main. When release keystore secrets are set, updates install in place over the previous release build.
           files: ${{ steps.rename.outputs.apk_name }}
           generate_release_notes: false
-             

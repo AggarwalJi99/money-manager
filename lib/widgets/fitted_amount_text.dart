@@ -27,41 +27,44 @@ class FittedAmountText extends StatelessWidget {
   }
 }
 
+/// Formats a non-negative integer string using Indian digit grouping.
+/// Example: '101600' -> '1,01,600', '12345678' -> '1,23,45,678'.
+String _formatIndianDigits(String digits) {
+  if (digits.length <= 3) return digits;
+  final last3 = digits.substring(digits.length - 3);
+  var rest = digits.substring(0, digits.length - 3);
+  final groups = <String>[];
+  while (rest.length > 2) {
+    groups.insert(0, rest.substring(rest.length - 2));
+    rest = rest.substring(0, rest.length - 2);
+  }
+  if (rest.isNotEmpty) {
+    groups.insert(0, rest);
+  }
+  return '${groups.join(',')},$last3';
+}
+
 /// Crisp Indian Rupee formatting without adding extra packages.
 ///
 /// Examples:
 ///   101600   -> ₹1,01,600.00
 ///   -1250    -> -₹1,250.00
 ///   0        -> ₹0.00
+///   1500 (fractionDigits: 0) -> ₹1,500
 String inr(double amount, {int fractionDigits = 2}) {
-  final negative = amount < 0;
-  final absValue = amount.abs();
+  final safeDigits = fractionDigits.clamp(0, 6).toInt();
+  final fixed = amount.abs().toStringAsFixed(safeDigits);
+  final isZero = !RegExp(r'[1-9]').hasMatch(fixed);
+  final negative = amount < 0 && !isZero;
 
-  // Split into rupees and paise.
-  final rupees = absValue.truncate();
-  final paise = ((absValue - rupees) * 100).round();
+  final dotIndex = fixed.indexOf('.');
+  final intPart = dotIndex == -1 ? fixed : fixed.substring(0, dotIndex);
+  final fracPart = dotIndex == -1 ? '' : fixed.substring(dotIndex + 1);
 
-  String formatIndian(int n) {
-    if (n == 0) return '0';
-    final s = n.toString();
-    final buffer = StringBuffer();
-    // Indian grouping: rightmost 3 digits, then groups of 2.
-    var i = s.length;
-    var first = true;
-    while (i > 0) {
-      final take = first ? (i > 3 ? 3 : i) : 2;
-      if (i - take < 0) break;
-      final part = s.substring(i - take, i);
-      if (!first) buffer.write(',');
-      buffer.write(part);
-      first = false;
-      i -= take;
-    }
-    return buffer.toString();
+  final grouped = _formatIndianDigits(intPart);
+  final prefix = negative ? '-₹' : '₹';
+  if (safeDigits == 0 || fracPart.isEmpty) {
+    return '$prefix$grouped';
   }
-
-  final rupeesStr = formatIndian(rupees);
-  final paiseStr = paise.toString().padLeft(2, '0');
-
-  return '${negative ? '-₹' : '₹'}$rupeesStr.$paiseStr';
+  return '$prefix$grouped.$fracPart';
 }
