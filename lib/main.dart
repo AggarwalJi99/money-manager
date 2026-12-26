@@ -7,13 +7,18 @@ import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_theme.dart' hide GlassNavBar;
 import 'widgets/glass_nav_bar.dart';
+import 'widgets/fitted_amount_text.dart';
 import 'auth_service.dart';
 import 'login_screen.dart';
+import 'onboarding_complete_profile.dart';
+import 'account_profile_card.dart';
+import 'account_profile_details.dart';
+import 'services/sync_service.dart';
 import 'notification_service.dart';
-import 'widgets/fitted_amount_text.dart';
 
 final ValueNotifier<ThemeMode> finTrackThemeMode = ValueNotifier<ThemeMode>(
   ThemeMode.dark,
@@ -52,7 +57,7 @@ Future<void> main() async {
   try {
     await AuthService.instance
         .initialize()
-        .timeout(const Duration(seconds: 4));
+        .timeout(const Duration(seconds: 6));
   } catch (e) {
     debugPrint('Auth init error: $e');
   }
@@ -67,7 +72,6 @@ Future<void> main() async {
     debugPrint('Notification init error: $e');
   }
 }
-
 
 class FinTrackApp extends StatelessWidget {
   const FinTrackApp({super.key});
@@ -86,12 +90,162 @@ class FinTrackApp extends StatelessWidget {
               theme: FinTrackTheme.light(accent: selectedAccent),
               darkTheme: FinTrackTheme.dark(accent: selectedAccent),
               themeMode: selectedMode,
-              home: const HomeScreen(),
+              home: const AuthGate(),
             );
           },
         );
       },
     );
+  }
+}
+
+/// Routes cleanly between LoginScreen, CompleteProfileScreen, and HomeScreen.
+/// Keying HomeScreen by userId guarantees zero in-memory data leaks across accounts.
+class AuthGate extends StatefulWidget {
+  const AuthGate({super.key});
+
+  @override
+  State<AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
+  String? _checkedUserId;
+  bool _checkingProfile = false;
+  bool _profileCompleted = false;
+  String? _prevSignedInUserId;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    AuthService.instance.currentUser.addListener(_onAuthChanged);
+    AuthService.instance.isOfflineMode.addListener(_onAuthChanged);
+    _onAuthChanged();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    AuthService.instance.currentUser.removeListener(_onAuthChanged);
+    AuthService.instance.isOfflineMode.removeListener(_onAuthChanged);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        AuthService.instance.isSignedIn &&
+        SyncService.instance.isConfigured) {
+      unawaited(SyncService.instance.syncNow());
+    }
+  }
+
+  void _onAuthChanged() {
+    final user = AuthService.instance.currentUser.value;
+    if (user == null) {
+      if (_prevSignedInUserId != null) {
+        // Clear bill reminders from outgoing account so they never leak.
+        unawaited(
+          NotificationService.syncBillReminders(bills: const []).catchError(
+            (Object e) => debugPrint('Clear reminders warning: $e'),
+          ),
+        );
+        _prevSignedInUserId = null;
+      }
+      _checkedUserId = null;
+      _checkingProfile = false;
+      _profileCompleted = false;
+      if (mounted) setState(() {});
+      return;
+    }
+
+    _prevSignedInUserId = user.id;
+    if (_checkedUserId != user.id && !_checkingProfile) {
+      unawaited(_checkProfileCompleted(user.id));
+    } else if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _checkProfileCompleted(String userId) async {
+    if (!mounted) return;
+    setState(() {
+      _checkingProfile = true;
+      _checkedUserId = userId;
+    });
+
+    var completed = false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final cached =
+          prefs.getBool(SyncService.scopedKey('profile_completed', userId)) ??
+          false;
+      if (cached) {
+        completed = true;
+      } else if (AuthService.instance.isConfigured &&
+          AuthService.instance.isInitialized) {
+        final row = await Supabase.instance.client
+            .from('profiles')
+            .select('profile_completed')
+            .eq('id', userId)
+            .maybeSingle()
+            .timeout(const Duration(seconds: 5));
+        completed = row != null && row['profile_completed'] == true;
+        if (completed) {
+          await prefs.setBool(
+            SyncService.scopedKey('profile_completed', userId),
+            true,
+          );
+        }
+      } else {
+        completed = true;
+      }
+    } catch (e) {
+      // If offline / timeout during profile check, let existing users in safely.
+      debugPrint('AuthGate profile check fallback: $e');
+      completed = true;
+    }
+
+    if (!mounted || AuthService.instance.userId != userId) return;
+    setState(() {
+      _profileCompleted = completed;
+      _checkingProfile = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = AuthService.instance.currentUser.value;
+    final offline = AuthService.instance.isOfflineMode.value;
+
+    if (user == null && !offline) {
+      return const LoginScreen(showCloseButton: false);
+    }
+
+    if (user == null && offline) {
+      return const HomeScreen(key: ValueKey('local'));
+    }
+
+    if (_checkingProfile || _checkedUserId != user!.id) {
+      return const AuroraScaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (!_profileCompleted) {
+      return CompleteProfileScreen(
+        googleDisplayName: AuthService.instance.googleDisplayName,
+        googlePhotoUrl: AuthService.instance.googlePhotoUrl,
+        onProfileCompleted: () {
+          if (mounted) setState(() => _profileCompleted = true);
+        },
+        onSkip: () {
+          if (mounted) setState(() => _profileCompleted = true);
+        },
+      );
+    }
+
+    return HomeScreen(key: ValueKey(user.id));
   }
 }
 
@@ -646,7 +800,7 @@ Widget categoryRow(String category, double amount, double total) {
               ),
             ),
             FittedAmountText(
-              '₹${amount.toStringAsFixed(2)}',
+              inr(amount),
               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
             ),
           ],
@@ -692,6 +846,7 @@ String shortDate(DateTime d) {
 }
 
 class Bill {
+  final String clientId;
   final String name;
   final double amount;
   final DateTime dueDate;
@@ -699,14 +854,18 @@ class Bill {
   final bool isPaid;
 
   Bill({
+    String? clientId,
     required this.name,
     required this.amount,
     required this.dueDate,
     required this.vendor,
     this.isPaid = false,
-  });
+  }) : clientId = (clientId != null && clientId.isNotEmpty)
+           ? clientId
+           : generateUuidV4();
 
   Bill copyWith({
+    String? clientId,
     String? name,
     double? amount,
     DateTime? dueDate,
@@ -714,6 +873,7 @@ class Bill {
     bool? isPaid,
   }) {
     return Bill(
+      clientId: clientId ?? this.clientId,
       name: name ?? this.name,
       amount: amount ?? this.amount,
       dueDate: dueDate ?? this.dueDate,
@@ -725,6 +885,7 @@ class Bill {
 
 class Invoice {
   final String id;
+  final String clientId;
   final String customerName;
   final double amount;
   final DateTime issueDate;
@@ -734,16 +895,20 @@ class Invoice {
 
   Invoice({
     required this.id,
+    String? clientId,
     required this.customerName,
     required this.amount,
     required this.issueDate,
     required this.dueDate,
     required this.note,
     required this.isPaid,
-  });
+  }) : clientId = (clientId != null && clientId.isNotEmpty)
+           ? clientId
+           : generateUuidV4();
 
   Map<String, dynamic> toJson() => {
     'id': id,
+    'clientId': clientId,
     'customerName': customerName,
     'amount': amount,
     'issueDate': issueDate.toIso8601String(),
@@ -753,9 +918,11 @@ class Invoice {
   };
 
   factory Invoice.fromJson(Map<String, dynamic> json) {
+    final id = json['id'] as String? ?? generateUuidV4();
     return Invoice(
-      id: json['id'] as String,
-      customerName: json['customerName'] as String,
+      id: id,
+      clientId: json['clientId'] as String?,
+      customerName: json['customerName'] as String? ?? '',
       amount: (json['amount'] as num).toDouble(),
       issueDate: DateTime.parse(json['issueDate'] as String),
       dueDate: DateTime.parse(json['dueDate'] as String),
@@ -862,6 +1029,7 @@ class _AddInvoiceScreenState extends State<AddInvoiceScreen> {
       id:
           widget.existingInvoice?.id ??
           DateTime.now().millisecondsSinceEpoch.toString(),
+      clientId: widget.existingInvoice?.clientId,
       customerName: customer,
       amount: amount,
       issueDate: issueDate,
@@ -1193,6 +1361,7 @@ class _AddInvoiceScreenState extends State<AddInvoiceScreen> {
 }
 
 class Transaction {
+  final String clientId;
   final bool isIncome;
   final double amount;
   final String category;
@@ -1202,6 +1371,7 @@ class Transaction {
   final String? receiptData;
 
   Transaction({
+    String? clientId,
     required this.isIncome,
     required this.amount,
     required this.category,
@@ -1209,11 +1379,14 @@ class Transaction {
     required this.date,
     this.receiptPath,
     this.receiptData,
-  });
+  }) : clientId = (clientId != null && clientId.isNotEmpty)
+           ? clientId
+           : generateUuidV4();
 }
 
 Map<String, dynamic> _transactionToMap(Transaction t) {
   return {
+    'clientId': t.clientId,
     'isIncome': t.isIncome,
     'amount': t.amount,
     'category': t.category,
@@ -1221,6 +1394,39 @@ Map<String, dynamic> _transactionToMap(Transaction t) {
     'date': t.date.toIso8601String(),
     'receiptPath': t.receiptPath,
     'receiptData': t.receiptData,
+  };
+}
+
+Map<String, dynamic> _transactionToSyncMap(Transaction t) {
+  return {
+    'is_income': t.isIncome,
+    'amount': t.amount,
+    'category': t.category,
+    'note': t.note,
+    'date': t.date.toIso8601String(),
+    'receipt_path': t.receiptPath,
+    'receipt_data': t.receiptData,
+  };
+}
+
+Map<String, dynamic> _billToSyncMap(Bill b) {
+  return {
+    'name': b.name,
+    'amount': b.amount,
+    'due_date': b.dueDate.toIso8601String(),
+    'vendor': b.vendor,
+    'is_paid': b.isPaid,
+  };
+}
+
+Map<String, dynamic> _invoiceToSyncMap(Invoice i) {
+  return {
+    'customer_name': i.customerName,
+    'amount': i.amount,
+    'issue_date': i.issueDate.toIso8601String(),
+    'due_date': i.dueDate.toIso8601String(),
+    'note': i.note,
+    'is_paid': i.isPaid,
   };
 }
 
@@ -1285,8 +1491,22 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  String? get _activeUserId => AuthService.instance.userId;
+  String _scoped(String base) => SyncService.scopedKey(base, _activeUserId);
+
+  String? _profileFullName;
+  String? _profileAvatarUrl;
+
   void _onThemeChanged() {
     if (mounted) setState(() {});
+  }
+
+  void _onCloudDataUpdated() {
+    if (!mounted) return;
+    loadTransactions();
+    loadBills();
+    loadInvoices();
+    _loadProfileSummary();
   }
 
   List<String> customExpenseCategories = [];
@@ -1300,9 +1520,50 @@ class _HomeScreenState extends State<HomeScreen> {
     ...customExpenseCategories,
   ];
 
+  Future<void> _loadProfileSummary() async {
+    final userId = _activeUserId;
+    if (userId == null) return;
+
+    final fallbackName = AuthService.instance.googleDisplayName;
+    final fallbackAvatar = AuthService.instance.googlePhotoUrl;
+
+    if (!AuthService.instance.isConfigured || !AuthService.instance.isInitialized) {
+      if (mounted) {
+        setState(() {
+          _profileFullName = fallbackName;
+          _profileAvatarUrl = fallbackAvatar;
+        });
+      }
+      return;
+    }
+
+    try {
+      final profile = await Supabase.instance.client
+          .from('profiles')
+          .select('full_name, avatar_url')
+          .eq('id', userId)
+          .maybeSingle();
+      if (!mounted || _activeUserId != userId) return;
+      setState(() {
+        final name = profile?['full_name']?.toString().trim();
+        final av = profile?['avatar_url']?.toString().trim();
+        _profileFullName =
+            (name != null && name.isNotEmpty) ? name : fallbackName;
+        _profileAvatarUrl =
+            (av != null && av.isNotEmpty) ? av : fallbackAvatar;
+      });
+    } catch (_) {
+      if (!mounted || _activeUserId != userId) return;
+      setState(() {
+        _profileFullName ??= fallbackName;
+        _profileAvatarUrl ??= fallbackAvatar;
+      });
+    }
+  }
+
   Future<void> loadInvoices() async {
     final prefs = await SharedPreferences.getInstance();
-    final data = prefs.getStringList('invoices') ?? [];
+    final data = prefs.getStringList(_scoped('invoices')) ?? [];
     if (!mounted) return;
 
     setState(() {
@@ -1315,7 +1576,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> saveInvoices() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(
-      'invoices',
+      _scoped('invoices'),
       invoices.map((invoice) => jsonEncode(invoice.toJson())).toList(),
     );
   }
@@ -1325,14 +1586,14 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) return;
     setState(() {
       customExpenseCategories =
-          prefs.getStringList('custom_expense_categories') ?? [];
+          prefs.getStringList(_scoped('custom_expense_categories')) ?? [];
     });
   }
 
   Future<void> saveCustomCategories() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(
-      'custom_expense_categories',
+      _scoped('custom_expense_categories'),
       customExpenseCategories,
     );
   }
@@ -1425,29 +1686,33 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void initState() {
+    super.initState();
     finTrackThemeMode.addListener(_onThemeChanged);
+    SyncService.instance.dataVersion.addListener(_onCloudDataUpdated);
     loadCustomCategories();
     loadInvoices();
-    super.initState();
     loadTransactions();
     loadBills();
+    _loadProfileSummary();
   }
 
   @override
   void dispose() {
     finTrackThemeMode.removeListener(_onThemeChanged);
+    SyncService.instance.dataVersion.removeListener(_onCloudDataUpdated);
     _searchDebounce?.cancel();
     super.dispose();
   }
 
   Future<void> loadTransactions() async {
     final prefs = await SharedPreferences.getInstance();
-    final savedTransactions = prefs.getStringList('transactions') ?? [];
+    final savedTransactions = prefs.getStringList(_scoped('transactions')) ?? [];
 
     final loadedData = await compute(_decodeTransactions, savedTransactions);
 
     final loadedTransactions = loadedData.map((data) {
       return Transaction(
+        clientId: data['clientId'] as String?,
         isIncome: data['isIncome'] as bool,
         amount: (data['amount'] as num).toDouble(),
         category: data['category'] as String,
@@ -1469,11 +1734,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> loadBills() async {
     final prefs = await SharedPreferences.getInstance();
-    final savedBills = prefs.getStringList('bills') ?? [];
+    final savedBills = prefs.getStringList(_scoped('bills')) ?? [];
 
     final loadedBills = savedBills.map((item) {
       final data = jsonDecode(item) as Map<String, dynamic>;
       return Bill(
+        clientId: data['clientId'] as String?,
         name: data['name'] as String,
         amount: (data['amount'] as num).toDouble(),
         dueDate: DateTime.parse(data['dueDate'] as String),
@@ -1495,6 +1761,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final prefs = await SharedPreferences.getInstance();
     final savedBills = bills.map((bill) {
       return jsonEncode({
+        'clientId': bill.clientId,
         'name': bill.name,
         'amount': bill.amount,
         'dueDate': bill.dueDate.toIso8601String(),
@@ -1503,7 +1770,7 @@ class _HomeScreenState extends State<HomeScreen> {
       });
     }).toList();
 
-    await prefs.setStringList('bills', savedBills);
+    await prefs.setStringList(_scoped('bills'), savedBills);
     await NotificationService.syncBillReminders(
       bills: bills
           .map(
@@ -1523,7 +1790,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final savedTransactions = await compute(_encodeTransactions, [
       for (final t in transactions) _transactionToMap(t),
     ]);
-    await prefs.setStringList('transactions', savedTransactions);
+    await prefs.setStringList(_scoped('transactions'), savedTransactions);
   }
 
   Future<void> addTransaction() async {
@@ -1540,6 +1807,13 @@ class _HomeScreenState extends State<HomeScreen> {
         transactions.insert(0, transaction);
       });
       await saveTransactions();
+      unawaited(
+        SyncService.instance.upsertRecord(
+          table: 'transactions',
+          clientId: transaction.clientId,
+          payload: _transactionToSyncMap(transaction),
+        ),
+      );
     }
   }
 
@@ -1555,6 +1829,13 @@ class _HomeScreenState extends State<HomeScreen> {
       invoices.insert(0, invoice);
     });
     await saveInvoices();
+    unawaited(
+      SyncService.instance.upsertRecord(
+        table: 'invoices',
+        clientId: invoice.clientId,
+        payload: _invoiceToSyncMap(invoice),
+      ),
+    );
   }
 
   void _openAddSheet() {
@@ -1661,6 +1942,13 @@ class _HomeScreenState extends State<HomeScreen> {
                           bills.insert(0, bill);
                         });
                         await saveBills();
+                        unawaited(
+                          SyncService.instance.upsertRecord(
+                            table: 'bills',
+                            clientId: bill.clientId,
+                            payload: _billToSyncMap(bill),
+                          ),
+                        );
                         if (!mounted) return;
 
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -1835,7 +2123,7 @@ class _HomeScreenState extends State<HomeScreen> {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               FittedAmountText(
-                '${transaction.isIncome ? '+' : '-'}₹${transaction.amount.toStringAsFixed(2)}',
+                '${transaction.isIncome ? '+' : '-'}${inr(transaction.amount)}',
                 style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.bold,
@@ -1902,7 +2190,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           const SizedBox(height: 2),
           FittedAmountText(
-            hideBalance ? '₹ ••••' : '₹${amount.toStringAsFixed(2)}',
+            hideBalance ? '₹ ••••' : inr(amount),
             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 4),
@@ -1914,7 +2202,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   String _money(double v, {bool sign = false}) => hideBalance
       ? '₹ ••••'
-      : '${sign && v < 0 ? '-' : ''}₹${v.abs().toStringAsFixed(2)}';
+      : inr(sign ? v : v.abs());
 
   Widget _remainingBlock(double remaining, double income, bool over) {
     final accent = Theme.of(context).colorScheme.primary;
@@ -1998,18 +2286,12 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Amount column: generous right padding + Expanded so the
-                // amount never collides with the "Left" badge, even for
-                // ₹99,99,99,999.99.
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.only(right: 14),
                     child: _remainingBlock(remaining, income, over),
                   ),
                 ),
-                // 99% Left badge: darker frosted translucent backdrop + blur +
-                // crisp high-contrast text so it stays readable over bright
-                // wave crests and dark backgrounds.
                 Container(
                   width: 84,
                   height: 84,
@@ -2103,8 +2385,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final color = categoryTint(category);
     final share = total == 0 ? 0.0 : amount / total;
     final money = amount == amount.roundToDouble()
-        ? amount.toStringAsFixed(0)
-        : amount.toStringAsFixed(2);
+        ? inr(amount, fractionDigits: 0)
+        : inr(amount);
     return Opacity(
       opacity: amount == 0 ? 0.55 : 1,
       child: SizedBox(
@@ -2139,7 +2421,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 2),
               FittedAmountText(
-                hideBalance ? '₹ ••••' : '₹$money',
+                hideBalance ? '₹ ••••' : money,
                 style: const TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.bold,
@@ -2154,7 +2436,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
- Widget _spendingSection() {
+  Widget _spendingSection() {
     final categories = allExpenseCategories;
     final total = categories.fold<double>(
       0,
@@ -2319,7 +2601,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           const Spacer(),
           FittedAmountText(
-            '${net < 0 ? '-' : '+'}₹${net.abs().toStringAsFixed(2)}',
+            '${net < 0 ? '-' : '+'}${inr(net.abs())}',
             style: TextStyle(fontSize: 13, color: mutedOf(context, 0.55)),
             alignment: Alignment.centerRight,
           ),
@@ -2653,6 +2935,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   if (idx == -1) return;
                   setState(() => bills[idx] = updatedBill);
                   await saveBills();
+                  unawaited(
+                    SyncService.instance.upsertRecord(
+                      table: 'bills',
+                      clientId: updatedBill.clientId,
+                      payload: _billToSyncMap(updatedBill),
+                    ),
+                  );
                 },
                 leading: vendorTile(bill, size: 42),
                 title: Text(
@@ -2671,7 +2960,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
                 trailing: Text(
-                  '₹${bill.amount.toStringAsFixed(0)}',
+                  inr(bill.amount, fractionDigits: 0),
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
@@ -2750,7 +3039,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 Text(label, style: TextStyle(fontSize: 11, color: color)),
                 const SizedBox(height: 2),
                 FittedAmountText(
-                  '₹${amount.toStringAsFixed(2)}',
+                  inr(amount),
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
@@ -2922,7 +3211,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                         ),
                                       ),
                                       Text(
-                                        '₹${amounts[c]!.toStringAsFixed(0)}',
+                                        inr(amounts[c]!, fractionDigits: 0),
                                         style: const TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w600,
@@ -3118,83 +3407,90 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  String? _memberSinceLabel(User? user) {
+    final raw = user?.createdAt;
+    if (raw == null) return null;
+    final parsed = DateTime.tryParse(raw);
+    if (parsed == null) return null;
+    return monthYearLabel(parsed);
+  }
+
   Widget _accountSection() {
     final auth = AuthService.instance;
-    return ValueListenableBuilder(
+    return ValueListenableBuilder<User?>(
       valueListenable: auth.currentUser,
       builder: (context, user, _) {
-        return ValueListenableBuilder<bool>(
-          valueListenable: auth.isOfflineMode,
-          builder: (context, offline, _) {
-            final signedIn = user != null;
-            final accent = Theme.of(context).colorScheme.primary;
-            return GlassCard(
-              blur: false,
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  GlassCircle(
-                    size: 44,
-                    glow: signedIn ? FTColors.income : accent,
-                    child: Icon(
-                      signedIn
-                          ? Icons.verified_user_outlined
-                          : Icons.person_outline,
-                      color: signedIn ? FTColors.income : accent,
-                      size: 22,
-                    ),
+        if (user != null) {
+          return AccountProfileCard(
+            email: user.email,
+            fullName: _profileFullName ?? auth.googleDisplayName,
+            avatarUrl: _profileAvatarUrl ?? auth.googlePhotoUrl,
+            provider: auth.primaryProvider,
+            onTap: () {
+              Navigator.push<void>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => AccountProfileDetailsScreen(
+                    email: user.email,
+                    fullName: _profileFullName ?? auth.googleDisplayName,
+                    avatarUrl: _profileAvatarUrl ?? auth.googlePhotoUrl,
+                    memberSince: _memberSinceLabel(user),
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          signedIn ? 'Signed In' : 'Account',
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          auth.statusLabel,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: mutedOf(context, 0.6),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  FilledButton.tonal(
-                    onPressed: () async {
-                      if (signedIn) {
-                        final res = await auth.signOut();
-                        if (!mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              res.message ?? res.error ?? 'Signed out.',
-                            ),
-                          ),
-                        );
-                      } else {
-                        await Navigator.push<void>(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                const LoginScreen(showCloseButton: true),
-                          ),
-                        );
-                      }
-                    },
-                    child: Text(signedIn ? 'Sign Out' : 'Sign In'),
-                  ),
-                ],
+                ),
+              ).then((_) {
+                if (mounted) _loadProfileSummary();
+              });
+            },
+          );
+        }
+
+        final accent = Theme.of(context).colorScheme.primary;
+        return GlassCard(
+          blur: false,
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              GlassCircle(
+                size: 44,
+                glow: accent,
+                child: Icon(Icons.person_outline, color: accent, size: 22),
               ),
-            );
-          },
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Local / Guest Mode',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Sign in to back up and sync across devices',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: mutedOf(context, 0.6),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              FilledButton.tonal(
+                onPressed: () {
+                  Navigator.push<void>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const LoginScreen(showCloseButton: true),
+                    ),
+                  );
+                },
+                child: const Text('Sign In'),
+              ),
+            ],
+          ),
         );
       },
     );
@@ -3407,13 +3703,6 @@ class _HomeScreenState extends State<HomeScreen> {
       children: [
         roadmapCard(
           context,
-          Icons.cloud_sync_outlined,
-          'Backup and cloud sync',
-          'Keep your data safe and the same on every device.',
-          const Color(0xFF2DD4BF),
-        ),
-        roadmapCard(
-          context,
           Icons.document_scanner_outlined,
           'Scan receipts and invoices',
           'OCR reads amounts and dates for you.',
@@ -3485,8 +3774,34 @@ class _HomeScreenState extends State<HomeScreen> {
           bills: bills,
           invoices: invoices,
           onBillsChanged: saveBills,
+          onBillSaved: (bill) async {
+            await SyncService.instance.upsertRecord(
+              table: 'bills',
+              clientId: bill.clientId,
+              payload: _billToSyncMap(bill),
+            );
+          },
+          onBillDeleted: (bill) async {
+            await SyncService.instance.deleteRecord(
+              table: 'bills',
+              clientId: bill.clientId,
+            );
+          },
           onInvoiceAdded: addInvoice,
           onInvoicesChanged: saveInvoices,
+          onInvoiceSaved: (invoice) async {
+            await SyncService.instance.upsertRecord(
+              table: 'invoices',
+              clientId: invoice.clientId,
+              payload: _invoiceToSyncMap(invoice),
+            );
+          },
+          onInvoiceDeleted: (invoice) async {
+            await SyncService.instance.deleteRecord(
+              table: 'invoices',
+              clientId: invoice.clientId,
+            );
+          },
           embedded: true,
         );
       case 3:
@@ -3575,8 +3890,12 @@ class BillsScreen extends StatefulWidget {
   final List<Bill> bills;
   final List<Invoice> invoices;
   final Future<void> Function() onBillsChanged;
+  final Future<void> Function(Bill bill)? onBillSaved;
+  final Future<void> Function(Bill bill)? onBillDeleted;
   final Future<void> Function() onInvoiceAdded;
   final Future<void> Function() onInvoicesChanged;
+  final Future<void> Function(Invoice invoice)? onInvoiceSaved;
+  final Future<void> Function(Invoice invoice)? onInvoiceDeleted;
   final bool embedded;
 
   const BillsScreen({
@@ -3584,8 +3903,12 @@ class BillsScreen extends StatefulWidget {
     required this.bills,
     required this.invoices,
     required this.onBillsChanged,
+    this.onBillSaved,
+    this.onBillDeleted,
     required this.onInvoiceAdded,
     required this.onInvoicesChanged,
+    this.onInvoiceSaved,
+    this.onInvoiceDeleted,
     this.embedded = false,
   });
 
@@ -3662,6 +3985,9 @@ class _BillsScreenState extends State<BillsScreen> {
               if (idx == -1) return;
               setState(() => widget.bills[idx] = updated);
               await widget.onBillsChanged();
+              if (widget.onBillSaved != null) {
+                unawaited(widget.onBillSaved!(updated));
+              }
             },
             child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 14, 4, 14),
@@ -3694,7 +4020,7 @@ class _BillsScreenState extends State<BillsScreen> {
                     ),
                   ),
                   FittedAmountText(
-                    '₹${bill.amount.toStringAsFixed(0)}',
+                    inr(bill.amount, fractionDigits: 0),
                     style: const TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.bold,
@@ -3732,8 +4058,12 @@ class _BillsScreenState extends State<BillsScreen> {
                       if (!mounted || ok != true) return;
                       final idx = widget.bills.indexOf(bill);
                       if (idx == -1) return;
-                      setState(() => widget.bills.removeAt(idx));
+                      final removed = widget.bills.removeAt(idx);
+                      setState(() {});
                       await widget.onBillsChanged();
+                      if (widget.onBillDeleted != null) {
+                        unawaited(widget.onBillDeleted!(removed));
+                      }
                     },
                   ),
                 ],
@@ -3754,7 +4084,7 @@ class _BillsScreenState extends State<BillsScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Amount: ₹${invoice.amount.toStringAsFixed(2)}'),
+            Text('Amount: ${inr(invoice.amount)}'),
             const SizedBox(height: 6),
             Text(
               'Issued: ${invoice.issueDate.day}/${invoice.issueDate.month}/${invoice.issueDate.year}',
@@ -3791,23 +4121,29 @@ class _BillsScreenState extends State<BillsScreen> {
     if (idx == -1) return;
     setState(() => widget.invoices[idx] = updated);
     await widget.onInvoicesChanged();
+    if (widget.onInvoiceSaved != null) {
+      unawaited(widget.onInvoiceSaved!(updated));
+    }
   }
 
   Future<void> _toggleInvoicePaid(Invoice invoice) async {
     final idx = widget.invoices.indexOf(invoice);
     if (idx == -1) return;
-    setState(() {
-      widget.invoices[idx] = Invoice(
-        id: invoice.id,
-        customerName: invoice.customerName,
-        amount: invoice.amount,
-        issueDate: invoice.issueDate,
-        dueDate: invoice.dueDate,
-        note: invoice.note,
-        isPaid: !invoice.isPaid,
-      );
-    });
+    final updated = Invoice(
+      id: invoice.id,
+      clientId: invoice.clientId,
+      customerName: invoice.customerName,
+      amount: invoice.amount,
+      issueDate: invoice.issueDate,
+      dueDate: invoice.dueDate,
+      note: invoice.note,
+      isPaid: !invoice.isPaid,
+    );
+    setState(() => widget.invoices[idx] = updated);
     await widget.onInvoicesChanged();
+    if (widget.onInvoiceSaved != null) {
+      unawaited(widget.onInvoiceSaved!(updated));
+    }
   }
 
   Future<void> _deleteInvoice(Invoice invoice) async {
@@ -3831,8 +4167,12 @@ class _BillsScreenState extends State<BillsScreen> {
     if (!mounted || ok != true) return;
     final idx = widget.invoices.indexOf(invoice);
     if (idx == -1) return;
-    setState(() => widget.invoices.removeAt(idx));
+    final removed = widget.invoices.removeAt(idx);
+    setState(() {});
     await widget.onInvoicesChanged();
+    if (widget.onInvoiceDeleted != null) {
+      unawaited(widget.onInvoiceDeleted!(removed));
+    }
   }
 
   Widget _invoiceCard(Invoice invoice) {
@@ -3927,7 +4267,7 @@ class _BillsScreenState extends State<BillsScreen> {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               FittedAmountText(
-                '₹${invoice.amount.toStringAsFixed(2)}',
+                inr(invoice.amount),
                 style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w800,
@@ -4029,7 +4369,7 @@ class _BillsScreenState extends State<BillsScreen> {
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
             child: Text(
-              '₹${value.toStringAsFixed(2)}',
+              inr(value),
               style: TextStyle(
                 color: color,
                 fontSize: 16,
@@ -4088,6 +4428,9 @@ class _BillsScreenState extends State<BillsScreen> {
                   if (!mounted || bill == null) return;
                   setState(() => widget.bills.insert(0, bill));
                   await widget.onBillsChanged();
+                  if (widget.onBillSaved != null) {
+                    unawaited(widget.onBillSaved!(bill));
+                  }
                 },
                 icon: const Icon(Icons.add, size: 18),
                 label: const Text('Add'),
@@ -4169,9 +4512,7 @@ class BillDetailsScreen extends StatelessWidget {
               style: TextStyle(color: mutedOf(context, 0.65), fontSize: 15),
             ),
           ),
-          Expanded(
-            child: value,
-          ),
+          Expanded(child: value),
         ],
       ),
     );
@@ -4214,7 +4555,7 @@ class BillDetailsScreen extends StatelessWidget {
                   context,
                   'Amount',
                   FittedAmountText(
-                    '₹${bill.amount.toStringAsFixed(2)}',
+                    inr(bill.amount),
                     style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
@@ -4385,6 +4726,7 @@ class _AddBillScreenState extends State<AddBillScreen> {
     Navigator.pop(
       context,
       Bill(
+        clientId: widget.existingBill?.clientId,
         name: name,
         amount: amount,
         dueDate: _dueDate,

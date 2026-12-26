@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
- 
+
 import 'app_theme.dart';
 import 'auth_service.dart';
-import 'widgets/glassy_otp_dialog.dart';
+import 'glassy_otp_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   final VoidCallback? onAuthenticated;
@@ -46,6 +46,7 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  /// Main button: Email + Password Sign In or Create Account.
   Future<void> _submit() async {
     setState(() {
       _errorMessage = null;
@@ -54,154 +55,46 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
-    setState(() => _isLoading = true);
     final email = _emailController.text.trim();
     final password = _passwordController.text;
 
-    final result = _isSignUp
-        ? await AuthService.instance.signUp(email: email, password: password)
-        : await AuthService.instance.signIn(email: email, password: password);
+    setState(() => _isLoading = true);
 
-    if (!mounted) return;
-    setState(() => _isLoading = false);
+    if (_isSignUp) {
+      final result = await AuthService.instance.signUpWithPassword(
+        email: email,
+        password: password,
+      );
+      if (!mounted) return;
+      setState(() => _isLoading = false);
 
-    if (result.success) {
-      if (_isSignUp && !AuthService.instance.isSignedIn) {
+      if (!result.success) {
+        setState(() => _errorMessage = result.error ?? 'Could not create account.');
+        return;
+      }
+
+      if (result.needsEmailVerification) {
         setState(() => _successMessage = result.message);
+        await _openOtpScreen(email: email, isSignup: true);
       } else {
+        setState(() => _successMessage = result.message);
         _finish();
       }
-    } else {
-      setState(() => _errorMessage = result.error ?? 'Something went wrong.');
+      return;
     }
-  }
 
-  /// Send an Email OTP to open the Glassy OTP dialog for sign-in / sign-up.
-  Future<void> _handleEmailOtp() async {
-    final email = _emailController.text.trim();
-    if (email.isEmpty || !email.contains('@')) {
-      setState(() {
-        _errorMessage = 'Enter a valid email address to receive a code.';
-        _successMessage = null;
-      });
-      return;
-    }
- 
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-      _successMessage = null;
-    });
- 
-    final result = await AuthService.instance.signInWithEmailOtp(email: email);
+    final result = await AuthService.instance.signInWithPassword(
+      email: email,
+      password: password,
+    );
     if (!mounted) return;
     setState(() => _isLoading = false);
- 
+
     if (result.success) {
-      // Open the Glassy OTP verification dialog.
-      final confirmed = await GlassyOtpDialog.show(
-        context,
-        email: email,
-        codeLength: 6,
-        onVerify: (code) async {
-          final res = await AuthService.instance.verifyEmailOtp(
-            email: email,
-            token: code,
-          );
-          if (!mounted) return res.success;
-          if (res.success) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(res.message ?? 'Verified.')),
-            );
-          } else {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(res.error ?? 'Verification failed.')),
-            );
-          }
-          return res.success;
-        },
-        onVerified: (_) {},
-        onResend: () async {
-          final res = await AuthService.instance.resendEmailOtp(email: email);
-          if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                res.success
-                    ? 'A new code has been sent to $email.'
-                    : (res.error ?? 'Could not resend code.'),
-              ),
-            ),
-          );
-        },
-      );
-      if (confirmed && mounted) _finish();
+      setState(() => _successMessage = result.message);
+      _finish();
     } else {
-      setState(() => _errorMessage = result.error ?? 'Something went wrong.');
-    }
-  }
- 
-  /// Forgot Password recovery via Email OTP (no reset-link flow).
-  Future<void> _forgotPassword() async {
-    final email = _emailController.text.trim();
-    if (email.isEmpty || !email.contains('@')) {
-      setState(() {
-        _successMessage = null;
-        _errorMessage = 'Enter your email address first to recover your account.';
-      });
-      return;
-    }
- 
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-      _successMessage = null;
-    });
- 
-    final result = await AuthService.instance.signInWithEmailOtp(email: email);
-    if (!mounted) return;
-    setState(() => _isLoading = false);
- 
-    if (result.success) {
-     final confirmed = await GlassyOtpDialog.show(
-        context,
-        email: email,
-        codeLength: 6,
-        onVerify: (code) async {
-          final res = await AuthService.instance.verifyEmailOtp(
-            email: email,
-            token: code,
-          );
-          if (!mounted) return res.success;
-          if (res.success) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(res.message ?? 'Password recovered.')),
-            );
-          } else {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(res.error ?? 'Verification failed.')),
-            );
-          }
-          return res.success;
-        },
-        onVerified: (_) {},
-        onResend: () async {
-          final res = await AuthService.instance.resendEmailOtp(email: email);
-          if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                res.success
-                    ? 'A new code has been sent to $email.'
-                    : (res.error ?? 'Could not resend code.'),
-              ),
-            ),
-          );
-        },
-      );
-      if (confirmed && mounted) _finish();
-    } else {
-      setState(() => _errorMessage = result.error ?? 'Something went wrong.');
+      setState(() => _errorMessage = result.error ?? 'Sign in failed.');
     }
   }
 
@@ -214,14 +107,14 @@ class _LoginScreenState extends State<LoginScreen> {
 
     final result = await AuthService.instance.signInWithGoogle();
     if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-      if (result.success) {
-        _successMessage = result.message;
-      } else {
-        _errorMessage = result.error;
-      }
-    });
+    setState(() => _isLoading = false);
+
+    if (result.success) {
+      setState(() => _successMessage = result.message);
+      _finish();
+    } else {
+      setState(() => _errorMessage = result.error ?? 'Google sign-in failed.');
+    }
   }
 
   Future<void> _continueOffline() async {
@@ -230,73 +123,107 @@ class _LoginScreenState extends State<LoginScreen> {
     _finish();
   }
 
-  Widget _modeToggle(BuildContext context) {
-    final accent = Theme.of(context).colorScheme.primary;
-    final onSurface = Theme.of(context).colorScheme.onSurface;
-
-    Widget chip(String label, bool signUpTab) {
-      final active = _isSignUp == signUpTab;
-      return Expanded(
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () {
-            if (_isSignUp == signUpTab) return;
-            setState(() {
-              _isSignUp = signUpTab;
-              _errorMessage = null;
-              _successMessage = null;
-            });
-          },
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 220),
-            padding: const EdgeInsets.symmetric(vertical: 11),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              gradient: active
-                  ? LinearGradient(
-                      colors: [
-                        Color.lerp(accent, Colors.white, 0.14)!,
-                        accent,
-                      ],
-                    )
-                  : null,
-              boxShadow: active
-                  ? [
-                      BoxShadow(
-                        color: accent.withValues(alpha: 0.30),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                      ),
-                    ]
-                  : const [],
-            ),
-            child: Center(
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                  color: active
-                      ? Colors.white
-                      : onSurface.withValues(alpha: 0.65),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
+  /// Passwordless Email OTP sign-in (only validates email, never requires password).
+  Future<void> _handleEmailOtp() async {
+    final email = _emailController.text.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      setState(() {
+        _errorMessage = 'Enter a valid email address to receive a code.';
+        _successMessage = null;
+      });
+      return;
     }
 
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: glassRowDecoration(context, 18),
-      child: Row(
-        children: [
-          chip('Sign In', false),
-          chip('Create Account', true),
-        ],
-      ),
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+      _successMessage = null;
+    });
+
+    final sent = await AuthService.instance.signInWithEmailOtp(email: email);
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+
+    if (!sent.success) {
+      setState(
+        () => _errorMessage = sent.error ?? 'Could not send a verification code.',
+      );
+      return;
+    }
+
+    setState(() => _successMessage = sent.message);
+    await _openOtpScreen(email: email, isSignup: false);
+  }
+
+  Future<void> _openOtpScreen({
+    required String email,
+    required bool isSignup,
+  }) async {
+    await GlassyOtpScreen.show(
+      context,
+      email: email,
+      codeLength: 6,
+      onVerify: (code) async {
+        final res = await AuthService.instance.verifyEmailOtp(
+          email: email,
+          token: code,
+          isSignup: isSignup,
+        );
+        if (mounted) {
+          setState(() {
+            _errorMessage = res.success ? null : res.error;
+            _successMessage = res.success ? res.message : null;
+          });
+        }
+        return res.success;
+      },
+      onVerified: (_) {
+        if (mounted) _finish();
+      },
+      onResend: () async {
+        final res = await AuthService.instance.resendEmailOtp(
+          email: email,
+          isSignup: isSignup,
+        );
+        if (mounted) {
+          setState(() {
+            _errorMessage = res.success ? null : (res.error ?? 'Could not resend.');
+            _successMessage = res.success ? res.message : null;
+          });
+        }
+        return res.success;
+      },
     );
+  }
+
+  Future<void> _forgotPassword() async {
+    final email = _emailController.text.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      setState(() {
+        _successMessage = null;
+        _errorMessage = 'Enter your email address first to recover your account.';
+      });
+      return;
+    }
+
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+      _successMessage = null;
+    });
+
+    final result = await AuthService.instance.forgotPassword(email: email);
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+
+    if (result.success) {
+      setState(() => _successMessage = result.message);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(result.message ?? 'Reset link sent.')),
+      );
+    } else {
+      setState(() => _errorMessage = result.error ?? 'Something went wrong.');
+    }
   }
 
   @override
@@ -305,7 +232,6 @@ class _LoginScreenState extends State<LoginScreen> {
     final accent = theme.colorScheme.primary;
     final onSurface = theme.colorScheme.onSurface;
     final isDark = theme.brightness == Brightness.dark;
-    final isConfigured = AuthService.instance.isConfigured;
 
     return AuroraScaffold(
       appBar: widget.showCloseButton
@@ -318,10 +244,10 @@ class _LoginScreenState extends State<LoginScreen> {
           : null,
       body: SafeArea(
         child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(22, 16, 22, 28),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(22, 16, 22, 28),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -368,7 +294,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   Text(
                     _isSignUp
                         ? 'Create your account to sync across devices'
-                        : 'Sign in to access your account',
+                        : 'Sign in with password, OTP, or Google',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 13.5,
@@ -386,7 +312,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         children: [
                           _modeToggle(context),
                           const SizedBox(height: 18),
-                          if (!isConfigured) ...[
+                          if (!AuthService.instance.isConfigured) ...[
                             Container(
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
@@ -580,6 +506,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               Padding(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
+                                  vertical: 4,
                                 ),
                                 child: Text(
                                   'or',
@@ -642,7 +569,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             ),
                           ),
-                          const SizedBox(height: 14),
+                          const SizedBox(height: 12),
                           SizedBox(
                             height: 50,
                             child: OutlinedButton(
@@ -676,24 +603,24 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             ),
                           ),
+                          const SizedBox(height: 12),
+                          TextButton.icon(
+                            onPressed: _isLoading ? null : _continueOffline,
+                            icon: Icon(
+                              Icons.offline_bolt_outlined,
+                              size: 18,
+                              color: onSurface.withValues(alpha: 0.72),
+                            ),
+                            label: Text(
+                              'Continue Offline (Local Mode)',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: onSurface.withValues(alpha: 0.78),
+                              ),
+                            ),
+                          ),
                         ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextButton.icon(
-                    onPressed: _isLoading ? null : _continueOffline,
-                    icon: Icon(
-                      Icons.offline_bolt_outlined,
-                      size: 18,
-                      color: onSurface.withValues(alpha: 0.72),
-                    ),
-                    label: Text(
-                      'Continue Offline (Local Mode)',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        color: onSurface.withValues(alpha: 0.78),
                       ),
                     ),
                   ),
@@ -702,6 +629,72 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _modeToggle(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+
+    Widget chip(String label, bool signUpTab) {
+      final active = _isSignUp == signUpTab;
+      return Expanded(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            if (_isSignUp == signUpTab) return;
+            setState(() {
+              _isSignUp = signUpTab;
+              _errorMessage = null;
+              _successMessage = null;
+            });
+          },
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            padding: const EdgeInsets.symmetric(vertical: 11),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              gradient: active
+                  ? LinearGradient(
+                      colors: [Color.lerp(accent, Colors.white, 0.14)!, accent],
+                    )
+                  : null,
+              boxShadow: active
+                  ? [
+                      BoxShadow(
+                        color: accent.withValues(alpha: 0.30),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ]
+                  : const [],
+            ),
+            child: Center(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                  color: active
+                      ? Colors.white
+                      : onSurface.withValues(alpha: 0.65),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: glassRowDecoration(context, 18),
+      child: Row(
+        children: [
+          chip('Sign In', false),
+          chip('Create Account', true),
+        ],
       ),
     );
   }
