@@ -34,6 +34,7 @@ String generateUuidV4() {
 /// - Preserves `client_id` on upsert (`onConflict: 'client_id'`) for zero duplicates.
 /// - Isolates each table during sync and adds timeouts so one slow/failing table
 ///   cannot stall the UI or hide the real Supabase error.
+/// - Self-heals `_userId` from active Supabase session if ever unbound.
 /// - On Sign Out, clears the outgoing user's local cache and pending queue.
 class SyncService {
   SyncService._();
@@ -67,6 +68,20 @@ class SyncService {
   static String scopedKey(String base, String? userId) {
     if (userId == null || userId.isEmpty) return base;
     return '${base}_$userId';
+  }
+
+  /// Ensures `_userId` is bound whenever Supabase holds a live session.
+  Future<String?> _ensureBoundUserId() async {
+    if (_userId != null && _userId!.isNotEmpty) return _userId;
+    if (!isConfigured) return null;
+
+    final authUid = Supabase.instance.client.auth.currentUser?.id;
+    if (authUid == null || authUid.isEmpty) return null;
+
+    _userId = authUid;
+    await _loadPendingQueue(authUid);
+    await _loadLastSynced(authUid);
+    return authUid;
   }
 
   bool _looksOffline(Object error) {
@@ -107,9 +122,13 @@ class SyncService {
       _pendingQueue.clear();
       pendingCount.value = 0;
     }
+    final alreadyBound = _userId == userId;
+    // Set synchronously before any await so AuthService & UI see it immediately.
     _userId = userId;
-    await _loadPendingQueue(userId);
-    await _loadLastSynced(userId);
+    if (!alreadyBound) {
+      await _loadPendingQueue(userId);
+      await _loadLastSynced(userId);
+    }
     if (isConfigured) {
       await syncNow();
     }
@@ -139,7 +158,6 @@ class SyncService {
     await prefs.remove(scopedKey('custom_expense_categories', userId));
     await prefs.remove(scopedKey('pending_sync', userId));
     await prefs.remove(scopedKey('last_synced_at', userId));
-    // Also clean any legacy un-scoped invoice cache written by older builds.
     await prefs.remove('local_invoices');
   }
 
@@ -194,7 +212,7 @@ class SyncService {
     required String clientId,
     required Map<String, dynamic> payload,
   }) async {
-    final userId = _userId;
+    final userId = await _ensureBoundUserId();
     if (userId == null || userId.isEmpty) return;
 
     final normalized = Map<String, dynamic>.from(payload)
@@ -223,7 +241,7 @@ class SyncService {
     required String table,
     required String clientId,
   }) async {
-    final userId = _userId;
+    final userId = await _ensureBoundUserId();
     if (userId == null || userId.isEmpty) return;
 
     _pendingQueue.removeWhere(
@@ -243,11 +261,8 @@ class SyncService {
   }
 
   /// Full manual or automatic sync: flush pending writes first, then pull all tables.
-  ///
-  /// Each table runs in its own try/catch so one missing table/column reports its
-  /// exact error without blocking the remaining tables.
   Future<bool> syncNow() async {
-    final userId = _userId;
+    final userId = await _ensureBoundUserId();
     if (userId == null || !isConfigured) {
       lastErrorIsOffline.value = !isConfigured;
       lastError.value = isConfigured
