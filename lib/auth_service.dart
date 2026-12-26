@@ -57,10 +57,12 @@ class AuthService {
   String get primaryProvider {
     final user = currentUser.value;
     if (user == null) return 'email';
-    final appMetaProvider = user.appMetadata['provider']?.toString().toLowerCase();
+    final appMetaProvider =
+        user.appMetadata['provider']?.toString().toLowerCase();
     if (appMetaProvider == 'google') return 'google';
     final providers = user.appMetadata['providers'];
-    if (providers is List && providers.any((p) => p.toString().toLowerCase() == 'google')) {
+    if (providers is List &&
+        providers.any((p) => p.toString().toLowerCase() == 'google')) {
       return 'google';
     }
     return 'email';
@@ -71,6 +73,15 @@ class AuthService {
     if (isOfflineMode.value) return 'Local / Offline Mode';
     if (!isConfigured) return 'Local Mode';
     return 'Not signed in';
+  }
+
+  void _activateSignedInUser(User user) {
+    // Bind SyncService synchronously before notifying listeners so Account &
+    // Profile -> Sync Now never sees a null userId right after sign-in.
+    if (SyncService.instance.currentUserId != user.id) {
+      unawaited(SyncService.instance.onUserSignedIn(user.id));
+    }
+    currentUser.value = user;
   }
 
   Future<void> initialize() async {
@@ -103,13 +114,16 @@ class AuthService {
       await _authSub?.cancel();
       _authSub = auth.onAuthStateChange.listen((data) {
         final sessionUser = data.session?.user;
-        final prevId = currentUser.value?.id;
-        currentUser.value = sessionUser;
         if (sessionUser != null) {
           isOfflineMode.value = false;
-          if (sessionUser.id != prevId) {
+          // Compare against SyncService.currentUserId (not prev currentUser)
+          // because interactive sign-in updates currentUser before this stream fires.
+          if (SyncService.instance.currentUserId != sessionUser.id) {
             unawaited(SyncService.instance.onUserSignedIn(sessionUser.id));
           }
+          currentUser.value = sessionUser;
+        } else if (data.event == AuthChangeEvent.signedOut) {
+          currentUser.value = null;
         }
       });
     } catch (e) {
@@ -138,7 +152,7 @@ class AuthService {
         password: password,
       );
       if (res.user != null) {
-        currentUser.value = res.user;
+        _activateSignedInUser(res.user!);
         await clearOfflineFlag();
         return const AuthResult(
           success: true,
@@ -177,9 +191,8 @@ class AuthService {
         password: password,
       );
 
-      // Already confirmed / confirm-email OFF: session is returned immediately.
       if (res.session != null && res.user != null) {
-        currentUser.value = res.user;
+        _activateSignedInUser(res.user!);
         await clearOfflineFlag();
         return const AuthResult(
           success: true,
@@ -188,7 +201,6 @@ class AuthService {
         );
       }
 
-      // Confirm-email ON: Supabase sends a verification code / link.
       if (res.user != null) {
         return AuthResult(
           success: true,
@@ -276,8 +288,8 @@ class AuthService {
       }
 
       final user = res.user ?? auth.currentUser;
-      currentUser.value = user;
       if (user != null) {
+        _activateSignedInUser(user);
         await clearOfflineFlag();
         return const AuthResult(
           success: true,
@@ -417,7 +429,8 @@ class AuthService {
       if (idToken == null || idToken.isEmpty) {
         return const AuthResult(
           success: false,
-          error: 'Could not obtain Google ID token. Check OAuth Web Client ID and SHA-1.',
+          error:
+              'Could not obtain Google ID token. Check OAuth Web Client ID and SHA-1.',
         );
       }
 
@@ -428,7 +441,7 @@ class AuthService {
       );
 
       if (res.user != null) {
-        currentUser.value = res.user;
+        _activateSignedInUser(res.user!);
         await clearOfflineFlag();
         return const AuthResult(
           success: true,
@@ -526,7 +539,8 @@ class AuthService {
     if (lower.contains('email not confirmed')) {
       return 'Please verify your email first (check your inbox or use Sign in with Email OTP).';
     }
-    if (lower.contains('already registered') || lower.contains('user already exists')) {
+    if (lower.contains('already registered') ||
+        lower.contains('user already exists')) {
       return 'An account with this email already exists. Try Sign In instead.';
     }
     if (lower.contains('network') ||
@@ -537,7 +551,8 @@ class AuthService {
     if (lower.contains('rate') || lower.contains('too many requests')) {
       return 'Too many attempts. Please wait a minute and try again.';
     }
-    if (lower.contains('expired') || lower.contains('invalid') && lower.contains('otp')) {
+    if (lower.contains('expired') ||
+        (lower.contains('invalid') && lower.contains('otp'))) {
       return 'Invalid or expired code. Please request a new one.';
     }
     return raw.isNotEmpty && raw.length < 140

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -94,9 +95,12 @@ class _AccountProfileDetailsScreenState
 
       final profile = await Supabase.instance.client
           .from('profiles')
-          .select('full_name, avatar_url, monthly_budget, primary_goal, currency, gender')
+          .select(
+            'full_name, avatar_url, monthly_budget, primary_goal, currency, gender',
+          )
           .eq('id', userId)
-          .maybeSingle();
+          .maybeSingle()
+          .timeout(const Duration(seconds: 10));
 
       if (!mounted || profile == null) return;
       setState(() {
@@ -177,7 +181,6 @@ class _AccountProfileDetailsScreenState
     if (!await file.exists()) return null;
 
     final bytes = await file.readAsBytes();
-    // Matches Supabase Storage RLS: (storage.foldername(name))[1] = auth.uid()::text
     final storagePath =
         '$userId/avatar_${DateTime.now().millisecondsSinceEpoch}.jpg';
     final storage = Supabase.instance.client.storage.from('avatars');
@@ -238,6 +241,22 @@ class _AccountProfileDetailsScreenState
     }
   }
 
+  Future<void> _runManualSync() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final sync = SyncService.instance;
+    final ok = await sync.syncNow();
+    if (!mounted) return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Cloud data synced.'
+              : (sync.lastError.value ?? 'Could not sync.'),
+        ),
+      ),
+    );
+  }
+
   Future<void> _showPasswordDialog() async {
     final newPwCtrl = TextEditingController();
     final confirmCtrl = TextEditingController();
@@ -279,7 +298,9 @@ class _AccountProfileDetailsScreenState
               TextField(
                 controller: confirmCtrl,
                 obscureText: obscure,
-                decoration: const InputDecoration(labelText: 'Confirm password'),
+                decoration: const InputDecoration(
+                  labelText: 'Confirm password',
+                ),
               ),
               if (dialogError != null) ...[
                 const SizedBox(height: 8),
@@ -301,7 +322,8 @@ class _AccountProfileDetailsScreenState
                 final confirm = confirmCtrl.text;
                 if (pw.length < 6) {
                   setDialogState(
-                    () => dialogError = 'Password must be at least 6 characters.',
+                    () =>
+                        dialogError = 'Password must be at least 6 characters.',
                   );
                   return;
                 }
@@ -310,7 +332,8 @@ class _AccountProfileDetailsScreenState
                   return;
                 }
                 Navigator.pop(dialogCtx);
-                final res = await AuthService.instance.updatePassword(password: pw);
+                final res =
+                    await AuthService.instance.updatePassword(password: pw);
                 if (!mounted) return;
                 if (res.success) {
                   setState(() => _hasPassword = true);
@@ -466,7 +489,11 @@ class _AccountProfileDetailsScreenState
                 child: const SizedBox(
                   width: 34,
                   height: 34,
-                  child: Icon(Icons.camera_alt_rounded, color: Colors.white, size: 17),
+                  child: Icon(
+                    Icons.camera_alt_rounded,
+                    color: Colors.white,
+                    size: 17,
+                  ),
                 ),
               ),
             ),
@@ -484,24 +511,32 @@ class _AccountProfileDetailsScreenState
         sync.pendingCount,
         sync.lastSyncedAt,
         sync.lastError,
+        sync.lastErrorIsOffline,
       ]),
-      builder: (context, _) {
+      builder: (_, _) {
         final syncing = sync.isSyncing.value;
         final pending = sync.pendingCount.value;
         final err = sync.lastError.value;
+        final isOffline = sync.lastErrorIsOffline.value;
         final syncedAt = sync.lastSyncedAt.value;
 
         final icon = syncing
             ? Icons.sync_rounded
             : (err != null
-                ? Icons.cloud_off_rounded
+                ? (isOffline
+                    ? Icons.cloud_off_rounded
+                    : Icons.error_outline_rounded)
                 : Icons.cloud_done_rounded);
         final color = syncing
             ? accent
-            : (err != null ? FTColors.warn : FTColors.income);
+            : (err != null
+                ? (isOffline ? FTColors.warn : FTColors.expense)
+                : FTColors.income);
         final label = syncing
             ? 'Syncing…'
-            : (err != null ? 'Offline / Needs retry' : 'Synced');
+            : (err != null
+                ? (isOffline ? 'Offline / Timed out' : 'Sync error')
+                : 'Synced');
 
         return GlassCard(
           blur: false,
@@ -536,33 +571,63 @@ class _AccountProfileDetailsScreenState
                     ),
                   ),
                   FilledButton.tonalIcon(
-                    onPressed: syncing ? null : () async {
-                      final ok = await sync.syncNow();
-                      if (!mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            ok
-                                ? 'Cloud data synced.'
-                                : (sync.lastError.value ?? 'Could not sync.'),
-                          ),
-                        ),
-                      );
-                    },
+                    onPressed: syncing ? null : _runManualSync,
                     icon: const Icon(Icons.refresh_rounded, size: 18),
                     label: const Text('Sync Now'),
                   ),
                 ],
               ),
-              if (pending > 0 || err != null) ...[
+              if (pending > 0) ...[
                 const SizedBox(height: 8),
                 Text(
-                  pending > 0
-                      ? '$pending pending local change(s) queued.'
-                      : err!,
+                  '$pending pending local change(s) queued.',
                   style: TextStyle(
                     fontSize: 12,
-                    color: onSurface.withValues(alpha: 0.65),
+                    color: onSurface.withValues(alpha: 0.72),
+                  ),
+                ),
+              ],
+              if (err != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: color.withValues(alpha: 0.30)),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: SelectableText(
+                          err,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: onSurface.withValues(alpha: 0.88),
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Copy error',
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          Icons.copy_rounded,
+                          size: 16,
+                          color: onSurface.withValues(alpha: 0.70),
+                        ),
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(text: err));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Sync error copied.'),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -634,7 +699,6 @@ class _AccountProfileDetailsScreenState
               const LinearProgressIndicator(),
             ],
             const SizedBox(height: 24),
-
             const Text(
               'Personal Info & Preferences',
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
@@ -686,8 +750,14 @@ class _AccountProfileDetailsScreenState
                     initialValue: _selectedCurrency,
                     decoration: const InputDecoration(labelText: 'Currency'),
                     items: const [
-                      DropdownMenuItem(value: 'INR', child: Text('₹ Indian Rupee')),
-                      DropdownMenuItem(value: 'USD', child: Text('USD US Dollar')),
+                      DropdownMenuItem(
+                        value: 'INR',
+                        child: Text('₹ Indian Rupee'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'USD',
+                        child: Text('USD US Dollar'),
+                      ),
                       DropdownMenuItem(value: 'EUR', child: Text('EUR Euro')),
                     ],
                     onChanged: (v) =>
@@ -744,7 +814,6 @@ class _AccountProfileDetailsScreenState
                 ],
               ),
             ),
-
             const SizedBox(height: 24),
             const Text(
               'Sync & Cloud Status',
@@ -752,7 +821,6 @@ class _AccountProfileDetailsScreenState
             ),
             const SizedBox(height: 10),
             _buildSyncCard(accent, onSurface),
-
             const SizedBox(height: 24),
             const Text(
               'Security',
@@ -791,7 +859,8 @@ class _AccountProfileDetailsScreenState
                   const Divider(height: 1),
                   ListTile(
                     leading: const Icon(Icons.lock_outline_rounded),
-                    title: Text(_hasPassword ? 'Change Password' : 'Set Password'),
+                    title:
+                        Text(_hasPassword ? 'Change Password' : 'Set Password'),
                     subtitle: Text(
                       _hasPassword
                           ? 'Update your email/password login'
@@ -803,7 +872,6 @@ class _AccountProfileDetailsScreenState
                 ],
               ),
             ),
-
             const SizedBox(height: 24),
             const Text(
               'Session',
@@ -816,7 +884,9 @@ class _AccountProfileDetailsScreenState
               child: OutlinedButton.icon(
                 onPressed: _confirmSignOut,
                 style: OutlinedButton.styleFrom(
-                  side: BorderSide(color: FTColors.expense.withValues(alpha: 0.55)),
+                  side: BorderSide(
+                    color: FTColors.expense.withValues(alpha: 0.55),
+                  ),
                   foregroundColor: FTColors.expense,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
