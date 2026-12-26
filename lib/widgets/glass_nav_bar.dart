@@ -4,15 +4,15 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 
-/// FinTrack bottom navigation bar: liquid glass pill + clipped spotlight cone.
+/// FinTrack bottom navigation bar: liquid glass dock + spotlight-only active indicator.
 ///
 /// Keeps the exact 4 tabs (Home, Transactions, Bills, Reports) plus the
 /// raised center `+` button with unchanged tap target and behavior.
 ///
-/// Upgrade 5 (spotlight clip fix): The spotlight glow and top beam are
-/// clipped strictly to the dock capsule's BorderRadius via the capsule's
-/// ClipRRect (NOT wrapping the outer Stack), so outer tabs curve smoothly
-/// while the raised `+` FAB floats cleanly above untouched.
+/// Removes the rounded purple box/pill behind the active icon and keeps only
+/// the glowing top beam and downward spotlight cone, clipped strictly to the
+/// dock capsule's BorderRadius so outer tabs (Home/Reports) curve cleanly
+/// while the raised `+` FAB floats untouched outside the clip.
 class GlassNavBar extends StatefulWidget {
   final int index;
   final ValueChanged<int> onChanged;
@@ -222,35 +222,29 @@ class _GlassNavBarState extends State<GlassNavBar>
                                   ),
                                   child: Stack(
                                     children: [
-                                      // Full-width spotlight clipped cleanly to dockRadius.
+                                      // Spotlight-only active indicator (no purple box/pill).
                                       if (activeSlot != null)
                                         Positioned.fill(
                                           child: IgnorePointer(
-                                            child: CustomPaint(
-                                              painter: _SpotlightPainter(
-                                                centerX:
-                                                    activeSlot * slot + slot / 2,
-                                                slotWidth: slot,
-                                                accent: accent,
-                                                isDark: isDark,
+                                            child: TweenAnimationBuilder<double>(
+                                              tween: Tween<double>(
+                                                end: activeSlot * slot + slot / 2,
                                               ),
+                                              duration: const Duration(
+                                                milliseconds: 300,
+                                              ),
+                                              curve: Curves.easeOutCubic,
+                                              builder: (context, centerX, _) {
+                                                return CustomPaint(
+                                                  painter: _SpotlightPainter(
+                                                    centerX: centerX,
+                                                    slotWidth: slot,
+                                                    accent: accent,
+                                                    isDark: isDark,
+                                                  ),
+                                                );
+                                              },
                                             ),
-                                          ),
-                                        ),
-                                      // Liquid glass pill behind active tab.
-                                      if (activeSlot != null)
-                                        AnimatedPositioned(
-                                          duration: const Duration(
-                                            milliseconds: 320,
-                                          ),
-                                          curve: Curves.easeOutCubic,
-                                          left: activeSlot * slot + 5,
-                                          top: 7,
-                                          width: slot - 10,
-                                          height: dockHeight - 14,
-                                          child: _LiquidGlassPill(
-                                            accent: accent,
-                                            isDark: isDark,
                                           ),
                                         ),
                                       // Tab icons on top.
@@ -357,51 +351,6 @@ class _GlassNavBarState extends State<GlassNavBar>
   }
 }
 
-class _LiquidGlassPill extends StatelessWidget {
-  final Color accent;
-  final bool isDark;
-
-  const _LiquidGlassPill({
-    required this.accent,
-    required this.isDark,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: isDark
-              ? [
-                  accent.withValues(alpha: 0.44),
-                  accent.withValues(alpha: 0.16),
-                ]
-              : [
-                  accent.withValues(alpha: 0.22),
-                  accent.withValues(alpha: 0.09),
-                ],
-        ),
-        border: Border.all(
-          color: isDark
-              ? Color.lerp(accent, Colors.white, 0.28)!.withValues(alpha: 0.65)
-              : accent.withValues(alpha: 0.48),
-          width: 1.2,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: accent.withValues(alpha: isDark ? 0.46 : 0.20),
-            blurRadius: 18,
-            spreadRadius: -2,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _SpotlightPainter extends CustomPainter {
   final double centerX;
   final double slotWidth;
@@ -417,9 +366,9 @@ class _SpotlightPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final glow = accent.withValues(alpha: isDark ? 0.52 : 0.32);
+    final glow = isDark ? Color.lerp(accent, Colors.white, 0.22)! : accent;
 
-    // Crisp horizontal light notch along the top edge directly over the active tab.
+    // Crisp glowing beam along the top edge directly over the active tab.
     final notchWidth = slotWidth * 0.54;
     final notchRect = Rect.fromLTWH(
       centerX - notchWidth / 2,
@@ -440,12 +389,20 @@ class _SpotlightPainter extends CustomPainter {
         ).createShader(notchRect),
     );
 
-    // Downward translucent trapezoid light cone onto the active icon.
+    // Soft bloom directly beneath the top beam.
+    canvas.drawRect(
+      Rect.fromLTWH(centerX - notchWidth * 0.55, 0, notchWidth * 1.1, 12),
+      Paint()
+        ..color = accent.withValues(alpha: isDark ? 0.36 : 0.20)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+    );
+
+    // Downward translucent trapezoid spotlight cone onto the active icon.
     final cone = Path()
       ..moveTo(centerX - notchWidth * 0.48, 3.5)
       ..lineTo(centerX + notchWidth * 0.48, 3.5)
-      ..lineTo(centerX + slotWidth * 0.48, size.height)
-      ..lineTo(centerX - slotWidth * 0.48, size.height)
+      ..lineTo(centerX + slotWidth * 0.52, size.height)
+      ..lineTo(centerX - slotWidth * 0.52, size.height)
       ..close();
 
     canvas.drawPath(
@@ -455,11 +412,11 @@ class _SpotlightPainter extends CustomPainter {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            glow.withValues(alpha: isDark ? 0.30 : 0.18),
-            glow.withValues(alpha: isDark ? 0.08 : 0.04),
+            glow.withValues(alpha: isDark ? 0.34 : 0.22),
+            accent.withValues(alpha: isDark ? 0.12 : 0.08),
             Colors.transparent,
           ],
-          stops: const [0.0, 0.55, 1.0],
+          stops: const [0.0, 0.58, 1.0],
         ).createShader(Rect.fromLTWH(0, 0, size.width, size.height)),
     );
   }
