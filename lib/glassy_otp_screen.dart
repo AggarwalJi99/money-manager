@@ -7,19 +7,27 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_theme.dart';
 
-/// Full-screen Glassy OTP Verification Screen with full animations.
+/// Full-screen Glassy OTP Verification Screen combining the original
+/// GlassyOtpDialog choreography with the stable full-screen keyboard flow.
 ///
-/// Features:
-/// - Real transparent numeric TextField over digit boxes so keyboard, paste,
-///   and autofill always work reliably (including after returning from Gmail).
-/// - Breathing glow halo around the badge (AnimationBehavior.preserve).
-/// - Entrance fade + slide animation on open.
-/// - Focus-reactive active digit box glow + blinking vertical caret cursor.
-/// - Spring pop-in animation on every typed/pasted digit.
-/// - Sweeping rotating ring arc around the badge while verifying.
-/// - Shake + red flash animation on invalid/expired codes.
-/// - Animated emerald ring expansion + stroke-drawn checkmark on success.
-/// - Wall-clock accurate resend cooldown timer across app switches.
+/// Animation sequence (ported from glassy_otp_dialog.dart):
+/// 1. Initial row (1x6): glass boxes with focus glow, blinking caret, and
+///    spring pop-in digits. Full-width transparent TextField + Paste button
+///    keep the numeric keyboard, paste, and autofill working across Gmail
+///    app switches.
+/// 2. Verifying: keyboard drops smoothly and the 6 boxes slide & morph into
+///    a 2x3 grid while the button shows a spinner.
+/// 3. Wrong code: boxes slide back into a single row, clear out, and shake
+///    horizontally with a red error banner, then refocus the keyboard.
+/// 4. Verified: emerald connecting lines draw sequentially across all 6 grid
+///    boxes (`_OtpLinesPainter`).
+/// 5. Badge morph: lines fade out and all 6 boxes collapse into the center
+///    while an 82x82 emerald gradient badge pops in (`easeOutBack`).
+/// 6. Check draw: bold 5.5px white checkmark draws inside the emerald badge
+///    (`_AnimatedCheckPainter`).
+/// 7. Finale: expanding emerald outer ring fades in, header crossfades to
+///    "You're verified", top badge switches to a checkmark, and the button
+///    turns into "Continue →".
 class GlassyOtpScreen extends StatefulWidget {
   final String email;
   final int codeLength;
@@ -68,18 +76,20 @@ class GlassyOtpScreen extends StatefulWidget {
 
 class _GlassyOtpScreenState extends State<GlassyOtpScreen>
     with TickerProviderStateMixin, WidgetsBindingObserver {
-  late final AnimationController _entrance;
-  late final CurvedAnimation _enterFade;
-  late final Animation<Offset> _enterSlide;
   late final AnimationController _pulse;
-  late final AnimationController _spin;
   late final AnimationController _shake;
+  late final AnimationController _slide;
+  late final AnimationController _lines;
+  late final AnimationController _badge;
   late final AnimationController _check;
+  late final AnimationController _fade;
 
   Timer? _resendTimer;
   DateTime? _resendEndsAt;
+  final List<Timer> _phaseTimers = [];
 
-  String _phase = 'initial'; // initial | error | verifying | verified
+  // initial | verifying | verified | badge | final
+  String _phase = 'initial';
   String? _error;
   String? _info;
   bool _verifying = false;
@@ -88,14 +98,26 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
   bool _resendEnabled = false;
   int _resendSeconds = 30;
 
+  final List<String> _digits = [];
   final FocusNode _focusNode = FocusNode();
   final TextEditingController _textController = TextEditingController();
-  String _code = '';
+  late final int _gridCols;
+  late final int _gridRows;
+
+  Color _surface(BuildContext context) {
+    if (widget.surfaceColor != null) return widget.surfaceColor!;
+    return _isDark ? const Color(0xFF151625) : Colors.white;
+  }
 
   Color _accent(BuildContext context) =>
       widget.accentColor ?? Theme.of(context).colorScheme.primary;
 
   bool get _isDark => Theme.of(context).brightness == Brightness.dark;
+
+  bool get _isVerifiedPhase =>
+      _phase == 'verified' || _phase == 'badge' || _phase == 'final';
+
+  String get _code => _digits.join();
 
   String get _maskedEmail {
     final parts = widget.email.split('@');
@@ -112,35 +134,17 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
 
-    // AnimationBehavior.preserve keeps the OTP badge pulse, caret blink,
-    // verify spinner, and success checkmark running at their real durations
-    // even if Android reports disableAnimations (e.g. battery saver or 0x scale).
-    _entrance = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 520),
-      animationBehavior: AnimationBehavior.preserve,
-    )..forward();
+    _digits.addAll(List.filled(widget.codeLength, ''));
+    _gridCols = 2;
+    _gridRows = (widget.codeLength / _gridCols).ceil();
 
-    _enterFade = CurvedAnimation(
-      parent: _entrance,
-      curve: Curves.easeOutCubic,
-    );
-    _enterSlide = Tween<Offset>(
-      begin: const Offset(0, 0.06),
-      end: Offset.zero,
-    ).animate(_enterFade);
-
+    // AnimationBehavior.preserve keeps the entire sequence intact even if
+    // Android reports disableAnimations (e.g. battery saver or 0x scale).
     _pulse = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1400),
       animationBehavior: AnimationBehavior.preserve,
     )..repeat(reverse: true);
-
-    _spin = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 950),
-      animationBehavior: AnimationBehavior.preserve,
-    );
 
     _shake = AnimationController(
       vsync: this,
@@ -149,21 +153,42 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
     )..addStatusListener((status) {
         if (status == AnimationStatus.completed &&
             mounted &&
-            _phase != 'verified') {
+            _phase == 'initial') {
           _requestKeyboard();
         }
       });
 
-    _check = AnimationController(
+    _slide = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 700),
+      duration: const Duration(milliseconds: 500),
       animationBehavior: AnimationBehavior.preserve,
     );
 
-    // Rebuild immediately on focus changes so the active digit glow and
-    // blinking caret always update (including after returning from Gmail).
-    _focusNode.addListener(_onFocusChanged);
+    _lines = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 600),
+      animationBehavior: AnimationBehavior.preserve,
+    );
 
+    _badge = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 500),
+      animationBehavior: AnimationBehavior.preserve,
+    );
+
+    _check = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 500),
+      animationBehavior: AnimationBehavior.preserve,
+    );
+
+    _fade = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 420),
+      animationBehavior: AnimationBehavior.preserve,
+    );
+
+    _focusNode.addListener(_onFocusChanged);
     _startResendCountdown();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -178,16 +203,15 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
-      if (!_pulse.isAnimating && _phase != 'verified') {
+      if (!_pulse.isAnimating && !_isVerifiedPhase) {
         _pulse.repeat(reverse: true);
       }
-      if (_verifying && !_spin.isAnimating) {
-        _spin.repeat();
-      }
       _syncCountdownFromClock();
-      if (_phase != 'verified' && !_verifying) {
+      if (_phase == 'initial' && !_verifying) {
         Future<void>.delayed(const Duration(milliseconds: 160), () {
-          if (mounted && _phase != 'verified') _requestKeyboard();
+          if (mounted && _phase == 'initial' && !_verifying) {
+            _requestKeyboard();
+          }
         });
       }
     }
@@ -197,6 +221,11 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
     if (!mounted) return;
     FocusScope.of(context).requestFocus(_focusNode);
     SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+  }
+
+  void _hideKeyboard() {
+    _focusNode.unfocus();
+    SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
   }
 
   void _startResendCountdown() {
@@ -233,28 +262,47 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
     }
   }
 
+  void _schedulePhase(Duration delay, VoidCallback action) {
+    _phaseTimers.add(
+      Timer(delay, () {
+        if (!mounted) return;
+        action();
+      }),
+    );
+  }
+
+  void _cancelPhaseTimers() {
+    for (final timer in _phaseTimers) {
+      timer.cancel();
+    }
+    _phaseTimers.clear();
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _focusNode.removeListener(_onFocusChanged);
     _resendTimer?.cancel();
-    _enterFade.dispose();
-    _entrance.dispose();
+    _cancelPhaseTimers();
     _pulse.dispose();
-    _spin.dispose();
     _shake.dispose();
+    _slide.dispose();
+    _lines.dispose();
+    _badge.dispose();
     _check.dispose();
+    _fade.dispose();
     _focusNode.dispose();
     _textController.dispose();
     super.dispose();
   }
 
   void _onCodeChanged(String raw) {
-    if (_verifying || _phase == 'verified') return;
-    final digits = raw.replaceAll(RegExp(r'\D'), '');
-    final trimmed = digits.length > widget.codeLength
-        ? digits.substring(0, widget.codeLength)
-        : digits;
+    if (_verifying || _isVerifiedPhase) return;
+    final digitsOnly = raw.replaceAll(RegExp(r'\D'), '');
+    final trimmed = digitsOnly.length > widget.codeLength
+        ? digitsOnly.substring(0, widget.codeLength)
+        : digitsOnly;
+    final prevLen = _digits.where((d) => d.isNotEmpty).length;
 
     if (_textController.text != trimmed) {
       _textController.value = TextEditingValue(
@@ -263,15 +311,16 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
       );
     }
 
-    if (trimmed.length > _code.length) {
+    if (trimmed.length > prevLen) {
       HapticFeedback.selectionClick();
     }
 
     setState(() {
-      _code = trimmed;
+      for (var i = 0; i < widget.codeLength; i++) {
+        _digits[i] = i < trimmed.length ? trimmed[i] : '';
+      }
       _error = null;
       _info = null;
-      if (_phase == 'error') _phase = 'initial';
     });
 
     if (trimmed.length == widget.codeLength) {
@@ -280,9 +329,9 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
   }
 
   Future<void> _pasteFromClipboard() async {
+    if (_verifying || _isVerifiedPhase) return;
     final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final text = data?.text ?? '';
-    final digits = text.replaceAll(RegExp(r'\D'), '');
+    final digits = (data?.text ?? '').replaceAll(RegExp(r'\D'), '');
     if (digits.isEmpty) {
       if (!mounted) return;
       setState(() => _info = 'No code found in clipboard.');
@@ -304,7 +353,9 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
     if (ok) {
       _textController.clear();
       setState(() {
-        _code = '';
+        for (var i = 0; i < widget.codeLength; i++) {
+          _digits[i] = '';
+        }
         _phase = 'initial';
         _info = 'A new code has been sent.';
       });
@@ -316,49 +367,54 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
   }
 
   Future<void> _submitVerify() async {
-    if (_verifying || _phase == 'verified') return;
-    if (_code.length != widget.codeLength) {
+    if (_verifying || _isVerifiedPhase) return;
+    final code = _code;
+    if (code.length != widget.codeLength) {
       setState(() => _error = 'Enter all ${widget.codeLength} digits.');
       _requestKeyboard();
       return;
     }
 
-    final spinTimer = Stopwatch()..start();
+    _hideKeyboard();
+    final slideTimer = Stopwatch()..start();
     setState(() {
       _verifying = true;
       _error = null;
       _info = null;
       _phase = 'verifying';
     });
-    _spin.repeat();
+    _slide.forward(from: 0);
     HapticFeedback.lightImpact();
 
     bool ok;
     if (widget.onVerify != null) {
-      ok = await widget.onVerify!(_code);
+      ok = await widget.onVerify!(code);
     } else {
-      ok = await _verifySupabaseOtp(_code);
+      ok = await _verifySupabaseOtp(code);
     }
 
     if (!mounted) return;
 
     if (ok) {
-      final remainingMs = 600 - spinTimer.elapsedMilliseconds;
+      // Let the 1x6 → 2x3 grid slide finish cleanly before emerald lines draw,
+      // even when Supabase responds rapidly on 5G/Wi-Fi.
+      final remainingMs = 520 - slideTimer.elapsedMilliseconds;
       if (remainingMs > 0) {
         await Future<void>.delayed(Duration(milliseconds: remainingMs));
         if (!mounted) return;
       }
-      _spin.stop();
       _markVerified();
     } else {
-      _spin.stop();
-      _textController.clear();
       setState(() {
         _verifying = false;
-        _code = '';
-        _phase = 'error';
+        _phase = 'initial';
         _error = 'Incorrect or expired code. Please try again.';
+        for (var i = 0; i < widget.codeLength; i++) {
+          _digits[i] = '';
+        }
       });
+      _textController.clear();
+      _slide.reverse();
       _shake.forward(from: 0);
       HapticFeedback.heavyImpact();
     }
@@ -372,256 +428,244 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
         token: code,
       );
       return true;
+    } on AuthException catch (_) {
+      return false;
     } catch (_) {
       return false;
     }
   }
 
   void _markVerified() {
-    if (_didPop) return;
-    _focusNode.unfocus();
+    if (_isVerifiedPhase) return;
+    _cancelPhaseTimers();
     setState(() {
       _verifying = false;
       _phase = 'verified';
     });
-    _check.forward(from: 0);
+    _pulse.stop();
+    _slide.value = 1.0;
+    _lines.forward(from: 0);
     HapticFeedback.mediumImpact();
 
-    // Hold briefly so the full checkmark + halo animation finishes visibly.
-    Future<void>.delayed(const Duration(milliseconds: 1100), () {
-      if (!mounted || _didPop) return;
-      _didPop = true;
-      Navigator.of(context).pop(true);
-      widget.onVerified(_code);
+    _schedulePhase(const Duration(milliseconds: 650), () {
+      setState(() => _phase = 'badge');
+      _badge.forward(from: 0);
+    });
+    _schedulePhase(const Duration(milliseconds: 900), () {
+      _check.forward(from: 0);
+    });
+    _schedulePhase(const Duration(milliseconds: 1450), () {
+      setState(() => _phase = 'final');
+      _fade.forward(from: 0);
+      HapticFeedback.lightImpact();
     });
   }
 
-  Widget _animatedBadge(BuildContext context) {
+  void _finishVerified() {
+    if (_didPop) return;
+    _didPop = true;
+    final code = _code;
+    Navigator.of(context).pop(true);
+    widget.onVerified(code);
+  }
+
+  BoxDecoration _digitBoxDecoration({
+    bool active = false,
+    bool hasValue = false,
+    bool error = false,
+    bool verified = false,
+    double pulse = 0.0,
+  }) {
     final accent = _accent(context);
-    final verified = _phase == 'verified';
-    final showingError = _phase == 'error';
-    final activeColor = verified
+    final surface = _surface(context);
+    final isDark = _isDark;
+    final borderColor = verified
         ? FTColors.income
-        : showingError
+        : error
             ? FTColors.expense
-            : accent;
+            : active
+                ? Color.lerp(accent, Colors.white, isDark ? 0.25 * pulse : 0.0) ??
+                    accent
+                : hasValue
+                    ? accent
+                    : isDark
+                        ? Colors.white.withValues(alpha: 0.22)
+                        : accent.withValues(alpha: 0.26);
 
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: Listenable.merge([_pulse, _spin, _check]),
-        builder: (context, _) {
-          final haloScale = verified
-              ? 1.0 + Curves.easeOut.transform(_check.value) * 0.48
-              : 1.0 + _pulse.value * 0.18;
-          final haloOpacity = verified
-              ? (1.0 - Curves.easeOut.transform(_check.value)) * 0.60
-              : 0.22 + _pulse.value * 0.26;
-
-          return SizedBox(
-            width: 104,
-            height: 104,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                // Breathing / expanding glow ring
-                Transform.scale(
-                  scale: haloScale,
-                  child: Container(
-                    width: 78,
-                    height: 78,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: activeColor.withValues(
-                            alpha: (haloOpacity + 0.10).clamp(0.0, 0.85),
-                          ),
-                          blurRadius: 32,
-                          spreadRadius: 7,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                // Rotating sweep arc with subtle track while verifying
-                if (_verifying)
-                  CustomPaint(
-                    size: const Size(88, 88),
-                    painter: _VerifyRingPainter(
-                      progress: _spin.value,
-                      color: Color.lerp(accent, Colors.white, 0.25) ?? accent,
-                    ),
-                  ),
-                // Core glass circle badge
-                Transform.scale(
-                  scale: verified
-                      ? 0.86 +
-                          Curves.elasticOut
-                                  .transform(_check.value.clamp(0.0, 1.0)) *
-                              0.14
-                      : 1.0,
-                  child: GlassCircle(
-                    size: 68,
-                    glow: activeColor,
-                    child: verified
-                        ? CustomPaint(
-                            size: const Size(34, 34),
-                            painter: _AnimatedCheckPainter(
-                              progress: Curves.easeOutCubic.transform(
-                                ((_check.value - 0.12) / 0.88).clamp(0.0, 1.0),
-                              ),
-                              color: FTColors.income,
-                            ),
-                          )
-                        : Icon(
-                            showingError
-                                ? Icons.priority_high_rounded
-                                : Icons.mark_email_read_rounded,
-                            color: activeColor,
-                            size: 30,
-                          ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
+    return BoxDecoration(
+      color: verified
+          ? FTColors.income.withValues(alpha: isDark ? 0.18 : 0.12)
+          : (active || hasValue)
+              ? accent.withValues(
+                  alpha: isDark
+                      ? 0.16 + (active ? 0.08 * pulse : 0.02)
+                      : 0.09 + (active ? 0.05 * pulse : 0.02),
+                )
+              : surface.withValues(alpha: isDark ? 0.60 : 0.90),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(
+        color: borderColor,
+        width: (active || hasValue || verified || error) ? 2.0 : 1.2,
       ),
+      boxShadow: (error || active || hasValue || verified)
+          ? [
+              BoxShadow(
+                color: (verified
+                        ? FTColors.income
+                        : error
+                            ? FTColors.expense
+                            : accent)
+                    .withValues(
+                  alpha: isDark
+                      ? (verified ? 0.38 : (active ? 0.26 + 0.16 * pulse : 0.28))
+                      : (verified ? 0.26 : 0.18),
+                ),
+                blurRadius: (active || hasValue || verified) ? 16 : 8,
+                spreadRadius: (active || verified) ? 1 : 0,
+              ),
+            ]
+          : null,
     );
   }
 
-  Widget _digitBoxes(BuildContext context) {
+  Widget _digitBoxes(BuildContext context, double width) {
+    const gap = 10.0;
+    final containerHeight = _gridRows > 1 ? 162.0 : 64.0;
+    final singleBoxSize = math.min(
+      (width - gap * (widget.codeLength - 1)) / widget.codeLength,
+      52.0,
+    );
+    final singleTotalWidth =
+        widget.codeLength * singleBoxSize + (widget.codeLength - 1) * gap;
+    final singleOffsetX = math.max(0.0, (width - singleTotalWidth) / 2);
+    final singleOffsetY = math.max(0.0, (containerHeight - singleBoxSize) / 2);
+
+    final gridBoxW = math.min(
+      (width - gap * (_gridCols - 1)) / _gridCols,
+      78.0,
+    );
+    const gridBoxH = 42.0;
+    final gridTotalWidth = _gridCols * gridBoxW + (_gridCols - 1) * gap;
+    final gridTotalHeight = _gridRows * gridBoxH + (_gridRows - 1) * gap;
+    final gridOffsetX = math.max(0.0, (width - gridTotalWidth) / 2);
+    final gridOffsetY = math.max(0.0, (containerHeight - gridTotalHeight) / 2);
+
+    final center = Offset(width / 2, containerHeight / 2);
+    final gridCenters = List<Offset>.generate(widget.codeLength, (i) {
+      final col = i % _gridCols;
+      final row = i ~/ _gridCols;
+      final left = gridOffsetX + col * (gridBoxW + gap);
+      final top = gridOffsetY + row * (gridBoxH + gap);
+      return Offset(left + gridBoxW / 2, top + gridBoxH / 2);
+    });
+
+    final filledCount = _digits.where((d) => d.isNotEmpty).length;
+    final inputLocked = _verifying || _isVerifiedPhase;
     final accent = _accent(context);
-    final isDark = _isDark;
-    final activeIndex = _code.length < widget.codeLength
-        ? _code.length
-        : widget.codeLength - 1;
-    final showingError = _phase == 'error';
-    final verified = _phase == 'verified';
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const gap = 8.0;
-        final available = constraints.maxWidth;
-        final rawWidth =
-            (available - gap * (widget.codeLength - 1)) / widget.codeLength;
-        final boxWidth = rawWidth.clamp(38.0, 52.0);
-        final boxHeight = boxWidth * 1.18;
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: Listenable.merge([
+          _pulse,
+          _slide,
+          _lines,
+          _badge,
+          _check,
+          _fade,
+        ]),
+        builder: (context, _) {
+          final pulse = _pulse.value;
+          final slideT = Curves.easeOutCubic.transform(_slide.value);
+          final lineT = Curves.easeOutCubic.transform(_lines.value);
+          final badgeT = Curves.easeInOutCubic.transform(_badge.value);
+          final badgePop = Curves.easeOutBack.transform(_badge.value);
+          final checkT = Curves.easeOutCubic.transform(_check.value);
+          final fadeT = Curves.easeOutCubic.transform(_fade.value);
+          final showingError = _phase == 'initial' && _error != null;
 
-        return SizedBox(
-          height: boxHeight,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              // Animated visual digit boxes
-              AnimatedBuilder(
-                animation: _pulse,
-                builder: (context, _) {
-                  final pulse = _pulse.value;
-                  return Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(widget.codeLength, (i) {
-                      final char = i < _code.length ? _code[i] : '';
-                      final isActive = !verified &&
-                          !_verifying &&
-                          i == activeIndex &&
-                          _focusNode.hasFocus;
-                      final borderColor = verified
-                          ? FTColors.income
-                          : showingError
-                              ? FTColors.expense
-                              : isActive
-                                  ? Color.lerp(
-                                        accent,
-                                        Colors.white,
-                                        isDark ? 0.25 * pulse : 0.0,
-                                      ) ??
-                                      accent
-                                  : isDark
-                                      ? Colors.white.withValues(alpha: 0.22)
-                                      : accent.withValues(alpha: 0.24);
-
-                      return Padding(
-                        padding: EdgeInsets.only(
-                          right: i == widget.codeLength - 1 ? 0 : gap,
+          return SizedBox(
+            width: width,
+            height: containerHeight,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                // 1) Emerald connecting lines across the 2x3 grid
+                if (lineT > 0 && badgeT < 0.99)
+                  Positioned.fill(
+                    child: Opacity(
+                      opacity: (1.0 - badgeT).clamp(0.0, 1.0),
+                      child: CustomPaint(
+                        painter: _OtpLinesPainter(
+                          points: gridCenters,
+                          progress: lineT,
+                          color: FTColors.income,
                         ),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          curve: Curves.easeOutCubic,
-                          width: boxWidth,
-                          height: boxHeight,
-                          decoration: BoxDecoration(
-                            color: verified
-                                ? FTColors.income.withValues(
-                                    alpha: isDark ? 0.18 : 0.12,
-                                  )
-                                : isActive
-                                    ? accent.withValues(
-                                        alpha: isDark
-                                            ? 0.18 + 0.08 * pulse
-                                            : 0.08 + 0.06 * pulse,
-                                      )
-                                    : isDark
-                                        ? const Color(0xFF151625)
-                                            .withValues(alpha: 0.72)
-                                        : Colors.white.withValues(alpha: 0.90),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: borderColor,
-                              width: isActive || verified || showingError
-                                  ? 1.9
-                                  : 1.2,
+                      ),
+                    ),
+                  ),
+                // 2) Morphing digit boxes (1x6 row -> 2x3 grid → collapse to center)
+                if (badgeT < 0.99)
+                  ...List.generate(widget.codeLength, (i) {
+                    final col = i % _gridCols;
+                    final row = i ~/ _gridCols;
+                    final startX = singleOffsetX + i * (singleBoxSize + gap);
+                    final startY = singleOffsetY;
+                    final gridX = gridOffsetX + col * (gridBoxW + gap);
+                    final gridY = gridOffsetY + row * (gridBoxH + gap);
+
+                    final gx = startX + (gridX - startX) * slideT;
+                    final gy = startY + (gridY - startY) * slideT;
+                    final boxW =
+                        singleBoxSize + (gridBoxW - singleBoxSize) * slideT;
+                    final boxH =
+                        singleBoxSize + (gridBoxH - singleBoxSize) * slideT;
+
+                    final targetCenterX = center.dx - boxW / 2;
+                    final targetCenterY = center.dy - boxH / 2;
+                    final x = gx + (targetCenterX - gx) * badgeT;
+                    final y = gy + (targetCenterY - gy) * badgeT;
+
+                    final isActiveSlot = !inputLocked &&
+                        _focusNode.hasFocus &&
+                        i == filledCount &&
+                        filledCount < widget.codeLength;
+                    final char = _digits[i];
+
+                    return Positioned(
+                      left: x,
+                      top: y,
+                      child: Opacity(
+                        opacity: (1.0 - badgeT).clamp(0.0, 1.0),
+                        child: Transform.scale(
+                          scale: 1.0 - 0.55 * badgeT,
+                          child: Container(
+                            width: boxW,
+                            height: boxH,
+                            decoration: _digitBoxDecoration(
+                              active: isActiveSlot,
+                              hasValue: char.isNotEmpty,
+                              error: showingError,
+                              verified: _isVerifiedPhase,
+                              pulse: pulse,
                             ),
-                            boxShadow: isActive || verified
-                                ? [
-                                    BoxShadow(
-                                      color: (verified
-                                              ? FTColors.income
-                                              : accent)
-                                          .withValues(
-                                        alpha: isDark
-                                            ? (verified ? 0.42 : 0.24 + 0.18 * pulse)
-                                            : (verified ? 0.26 : 0.14 + 0.12 * pulse),
-                                      ),
-                                      blurRadius: 14,
-                                      spreadRadius: -1,
-                                    ),
-                                  ]
-                                : null,
-                          ),
-                          child: Center(
-                            child: AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 180),
-                              transitionBuilder: (child, anim) =>
-                                  ScaleTransition(
-                                scale: CurvedAnimation(
-                                  parent: anim,
-                                  curve: Curves.easeOutBack,
-                                ),
-                                child: FadeTransition(
-                                  opacity: anim,
-                                  child: child,
-                                ),
-                              ),
+                            child: Center(
                               child: char.isNotEmpty
                                   ? Text(
                                       char,
-                                      key: ValueKey('digit_${i}_$char'),
                                       style: TextStyle(
-                                        color: verified
+                                        color: _isVerifiedPhase
                                             ? FTColors.income
                                             : showingError
                                                 ? FTColors.expense
-                                                : isDark
+                                                : (_isDark
                                                     ? Colors.white
-                                                    : const Color(0xFF1D1A30),
-                                        fontSize: 22,
+                                                    : const Color(0xFF1D1A30)),
+                                        fontSize: boxH < 40 ? 19 : 22,
                                         fontWeight: FontWeight.w800,
                                       ),
                                     )
-                                  : (isActive && _code.length == i
+                                  : (isActiveSlot
                                       ? Opacity(
-                                          key: ValueKey('caret_$i'),
                                           opacity: pulse > 0.35 ? 1.0 : 0.15,
                                           child: Container(
                                             width: 2.2,
@@ -633,67 +677,195 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
                                             ),
                                           ),
                                         )
-                                      : const SizedBox.shrink(
-                                          key: ValueKey('empty'),
-                                        )),
+                                      : null),
                             ),
                           ),
                         ),
-                      );
-                    }),
-                  );
-                },
-              ),
-              // Real transparent numeric TextField spanning the full row so
-              // tapping any digit box opens the keyboard and accepts autofill/paste.
-              Positioned.fill(
-                child: TextField(
-                  controller: _textController,
-                  focusNode: _focusNode,
-                  keyboardType: TextInputType.number,
-                  textInputAction: TextInputAction.done,
-                  autofillHints: const [AutofillHints.oneTimeCode],
-                  enableSuggestions: false,
-                  autocorrect: false,
-                  showCursor: false,
-                  enableInteractiveSelection: true,
-                  maxLength: widget.codeLength,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(widget.codeLength),
-                  ],
-                  style: const TextStyle(
-                    color: Colors.transparent,
-                    fontSize: 20,
+                      ),
+                    );
+                  }),
+                // 3) Full-width transparent TextField over the single row so
+                //    keyboard, autofill, and long-press paste work reliably.
+                if (!inputLocked)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: math.max(0.0, singleOffsetY - 8),
+                    height: singleBoxSize + 16,
+                    child: TextField(
+                      controller: _textController,
+                      focusNode: _focusNode,
+                      keyboardType: TextInputType.number,
+                      textInputAction: TextInputAction.done,
+                      autofillHints: const [AutofillHints.oneTimeCode],
+                      enableSuggestions: false,
+                      autocorrect: false,
+                      showCursor: false,
+                      enableInteractiveSelection: true,
+                      maxLength: widget.codeLength,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(widget.codeLength),
+                      ],
+                      style: const TextStyle(
+                        color: Colors.transparent,
+                        fontSize: 20,
+                      ),
+                      cursorColor: Colors.transparent,
+                      decoration: const InputDecoration(
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        filled: false,
+                        counterText: '',
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                      onChanged: _onCodeChanged,
+                      onTap: _requestKeyboard,
+                      onSubmitted: (_) => _submitVerify(),
+                    ),
                   ),
-                  cursorColor: Colors.transparent,
-                  decoration: const InputDecoration(
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    filled: false,
-                    counterText: '',
-                    contentPadding: EdgeInsets.zero,
+                // 4) Emerald badge pop + bold white checkmark draw + expanding halo ring
+                if (badgeT > 0.01)
+                  Center(
+                    child: SizedBox(
+                      width: 118,
+                      height: 118,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          if (fadeT > 0)
+                            Opacity(
+                              opacity: (0.50 * fadeT).clamp(0.0, 1.0),
+                              child: Transform.scale(
+                                scale: 0.85 + 0.35 * fadeT,
+                                child: Container(
+                                  width: 108,
+                                  height: 108,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: FTColors.income,
+                                      width: 2.2,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          Transform.scale(
+                            scale: badgePop.clamp(0.0, 1.12),
+                            child: Container(
+                              width: 82,
+                              height: 82,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [
+                                    Color.lerp(
+                                      FTColors.income,
+                                      Colors.white,
+                                      0.20,
+                                    )!,
+                                    FTColors.income,
+                                  ],
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: FTColors.income.withValues(
+                                      alpha: 0.45,
+                                    ),
+                                    blurRadius: 28,
+                                    spreadRadius: 2,
+                                  ),
+                                ],
+                              ),
+                              child: CustomPaint(
+                                painter: _AnimatedCheckPainter(
+                                  progress: checkT,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  onChanged: _onCodeChanged,
-                  onTap: _requestKeyboard,
-                  onSubmitted: (_) => _submitVerify(),
-                ),
-              ),
-            ],
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _initialHeader(BuildContext context) {
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          _verifying ? 'Verifying code…' : 'Check your inbox',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: onSurface,
+            fontSize: 22,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.4,
           ),
-        );
-      },
+        ),
+        const SizedBox(height: 6),
+        Text(
+          _verifying
+              ? 'Confirming your 6-digit code…'
+              : 'Enter the ${widget.codeLength}-digit code sent to $_maskedEmail',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: onSurface.withValues(alpha: 0.68),
+            fontSize: 13.5,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _finalHeader(BuildContext context) {
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          "You're verified",
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: onSurface,
+            fontSize: 22,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.4,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Your email is confirmed and your account is ready.',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: onSurface.withValues(alpha: 0.68),
+            fontSize: 13.5,
+          ),
+        ),
+      ],
     );
   }
 
   Widget _buildVerifyButton(BuildContext context) {
     final accent = _accent(context);
     final isDark = _isDark;
-    final verified = _phase == 'verified';
+    final showingSpinner = _phase == 'verifying' && _verifying;
+    final verified = _isVerifiedPhase;
 
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 280),
+      duration: const Duration(milliseconds: 360),
       curve: Curves.easeOutCubic,
       height: 52,
       decoration: BoxDecoration(
@@ -701,21 +873,22 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
         gradient: verified
             ? LinearGradient(
                 colors: [
-                  FTColors.income.withValues(alpha: 0.92),
+                  FTColors.income.withValues(alpha: 0.95),
                   FTColors.income,
                 ],
               )
             : LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [accent, Color.lerp(accent, Colors.black, 0.14)!],
+                colors: [accent, Color.lerp(accent, Colors.black, 0.12)!],
               ),
         boxShadow: [
           BoxShadow(
             color: (verified ? FTColors.income : accent)
-                .withValues(alpha: isDark ? 0.42 : 0.28),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
+                .withValues(alpha: isDark ? 0.45 : 0.30),
+            blurRadius: verified ? 22 : 16,
+            spreadRadius: verified ? 1 : 0,
+            offset: const Offset(0, 8),
           ),
         ],
       ),
@@ -723,46 +896,84 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
-          onTap: verified ? null : (_verifying ? null : _submitVerify),
+          onTap: _phase == 'final'
+              ? _finishVerified
+              : ((_verifying || verified) ? null : _submitVerify),
           child: Center(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              child: _verifying
-                  ? const SizedBox(
-                      key: ValueKey('btn_loading'),
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.4,
-                        color: Colors.white,
-                      ),
-                    )
-                  : Row(
-                      key: ValueKey(verified ? 'btn_verified' : 'btn_verify'),
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (verified) ...[
-                          const Icon(
-                            Icons.check_rounded,
-                            color: Colors.white,
-                            size: 20,
-                          ),
-                          const SizedBox(width: 8),
-                        ],
-                        Text(
-                          verified ? 'Verified' : 'Verify Code',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
+            child: showingSpinner
+                ? const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
                     ),
-            ),
+                  )
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (verified && _phase != 'final') ...[
+                        const Icon(
+                          Icons.check_rounded,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      Text(
+                        _phase == 'final'
+                            ? 'Continue →'
+                            : (verified ? 'Verified!' : 'Verify Code'),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ],
+                  ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildResendRow(BuildContext context) {
+    final accent = _accent(context);
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Text(
+          "Didn't get a code? ",
+          style: TextStyle(
+            color: onSurface.withValues(alpha: 0.62),
+            fontSize: 12.5,
+          ),
+        ),
+        GestureDetector(
+          onTap: _resendEnabled && !_resending ? _handleResend : null,
+          child: AnimatedDefaultTextStyle(
+            duration: const Duration(milliseconds: 200),
+            style: TextStyle(
+              color: _resendEnabled && !_resending
+                  ? accent
+                  : onSurface.withValues(alpha: 0.42),
+              fontSize: 12.5,
+              fontWeight:
+                  _resendEnabled && !_resending ? FontWeight.w700 : FontWeight.w500,
+            ),
+            child: Text(
+              _resending
+                  ? 'Sending…'
+                  : _resendEnabled
+                      ? 'Resend code'
+                      : 'Resend in 0:${_resendSeconds.toString().padLeft(2, '0')}',
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -770,86 +981,92 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
   Widget build(BuildContext context) {
     final accent = _accent(context);
     final isDark = _isDark;
-    final onSurface = Theme.of(context).colorScheme.onSurface;
-    final verified = _phase == 'verified';
+    final badgeColor = _isVerifiedPhase ? FTColors.income : accent;
 
-    return AuroraScaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () {
-            if (_didPop) return;
-            _didPop = true;
-            Navigator.of(context).pop(false);
-          },
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop || _didPop) return;
+        if (_phase == 'final') {
+          _finishVerified();
+        } else {
+          _didPop = true;
+          Navigator.of(context).pop(false);
+        }
+      },
+      child: AuroraScaffold(
+        appBar: AppBar(
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back_rounded),
+            onPressed: () {
+              if (_didPop) return;
+              if (_phase == 'final') {
+                _finishVerified();
+              } else {
+                _didPop = true;
+                Navigator.of(context).pop(false);
+              }
+            },
+          ),
+          title: const Text('Verify Email'),
         ),
-        title: const Text('Verify Email'),
-      ),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(22, 12, 22, 28),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: FadeTransition(
-                opacity: _enterFade,
-                child: SlideTransition(
-                  position: _enterSlide,
-                  child: AnimatedBuilder(
-                    animation: _shake,
-                    builder: (context, child) {
-                      final dx = math.sin(_shake.value * math.pi * 8) *
-                          7 *
-                          (1 - _shake.value);
-                      return Transform.translate(
-                        offset: Offset(dx, 0),
-                        child: child,
-                      );
-                    },
-                    child: GlassCard(
-                      blur: false,
-                      padding: const EdgeInsets.all(24),
-                      borderRadius: BorderRadius.circular(26),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _animatedBadge(context),
-                          const SizedBox(height: 12),
-                          AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 240),
-                            child: Text(
-                              verified
-                                  ? "You're verified"
-                                  : _verifying
-                                      ? 'Verifying code…'
-                                      : 'Check your inbox',
-                              key: ValueKey('title_$_phase'),
-                              style: TextStyle(
-                                color: onSurface,
-                                fontSize: 22,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.4,
-                              ),
-                            ),
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(22, 12, 22, 28),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: AnimatedBuilder(
+                  animation: _shake,
+                  builder: (context, child) {
+                    final dx = math.sin(_shake.value * math.pi * 8) *
+                        6 *
+                        (1 - _shake.value);
+                    return Transform.translate(
+                      offset: Offset(dx, 0),
+                      child: child,
+                    );
+                  },
+                  child: GlassCard(
+                    blur: false,
+                    padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
+                    borderRadius: BorderRadius.circular(26),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        GlassCircle(
+                          size: 64,
+                          glow: badgeColor,
+                          child: Icon(
+                            _phase == 'final'
+                                ? Icons.check_circle_rounded
+                                : Icons.mark_email_read_rounded,
+                            color: _isVerifiedPhase ? FTColors.income : accent,
+                            size: 30,
                           ),
-                          const SizedBox(height: 6),
-                          Text(
-                            verified
-                                ? 'Signing you in to FinTrack…'
-                                : 'Enter the ${widget.codeLength}-digit code sent to $_maskedEmail',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              color: onSurface.withValues(alpha: 0.68),
-                            ),
+                        ),
+                        const SizedBox(height: 18),
+                        AnimatedCrossFade(
+                          firstChild: _initialHeader(context),
+                          secondChild: _finalHeader(context),
+                          crossFadeState: _phase == 'final'
+                              ? CrossFadeState.showSecond
+                              : CrossFadeState.showFirst,
+                          duration: const Duration(milliseconds: 420),
+                          alignment: Alignment.topCenter,
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          height: _gridRows > 1 ? 162 : 64,
+                          child: LayoutBuilder(
+                            builder: (context, constraints) =>
+                                _digitBoxes(context, constraints.maxWidth),
                           ),
-                          const SizedBox(height: 24),
-                          _digitBoxes(context),
-                          const SizedBox(height: 12),
+                        ),
+                        if (!_verifying && !_isVerifiedPhase) ...[
                           TextButton.icon(
-                            onPressed: _verifying || verified
-                                ? null
-                                : _pasteFromClipboard,
+                            onPressed: _pasteFromClipboard,
                             icon: Icon(
                               Icons.content_paste_rounded,
                               size: 16,
@@ -864,111 +1081,83 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
                               ),
                             ),
                           ),
-                          AnimatedSize(
-                            duration: const Duration(milliseconds: 220),
-                            curve: Curves.easeOutCubic,
-                            child: Column(
-                              children: [
-                                if (_error != null) ...[
-                                  const SizedBox(height: 8),
-                                  Container(
-                                    width: double.infinity,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 10,
-                                    ),
-                                    decoration: BoxDecoration(
+                        ] else ...[
+                          const SizedBox(height: 10),
+                        ],
+                        AnimatedSize(
+                          duration: const Duration(milliseconds: 220),
+                          curve: Curves.easeOutCubic,
+                          child: Column(
+                            children: [
+                              if (_error != null && _phase == 'initial') ...[
+                                const SizedBox(height: 6),
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 10,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        FTColors.expense.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
                                       color: FTColors.expense
-                                          .withValues(alpha: 0.14),
-                                      borderRadius: BorderRadius.circular(12),
-                                      border: Border.all(
-                                        color: FTColors.expense
-                                            .withValues(alpha: 0.35),
-                                      ),
+                                          .withValues(alpha: 0.38),
                                     ),
-                                    child: Row(
-                                      children: [
-                                        const Icon(
-                                          Icons.error_outline_rounded,
-                                          color: FTColors.expense,
-                                          size: 16,
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: Text(
-                                            _error!,
-                                            style: TextStyle(
-                                              fontSize: 12.5,
-                                              fontWeight: FontWeight.w600,
-                                              color: isDark
-                                                  ? FTColors.expense
-                                                  : Color.lerp(
-                                                      FTColors.expense,
-                                                      Colors.black,
-                                                      0.22,
-                                                    ),
-                                            ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.error_outline_rounded,
+                                        color: FTColors.expense,
+                                        size: 16,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          _error!,
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: isDark
+                                                ? FTColors.expense
+                                                : Color.lerp(
+                                                    FTColors.expense,
+                                                    Colors.black,
+                                                    0.22,
+                                                  ),
                                           ),
                                         ),
-                                      ],
-                                    ),
+                                      ),
+                                    ],
                                   ),
-                                ],
-                                if (_info != null && _error == null) ...[
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    _info!,
-                                    style: const TextStyle(
-                                      color: FTColors.income,
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
+                                ),
                               ],
-                            ),
-                          ),
-                          const SizedBox(height: 20),
-                          SizedBox(
-                            width: double.infinity,
-                            child: _buildVerifyButton(context),
-                          ),
-                          if (widget.onResend != null && !verified) ...[
-                            const SizedBox(height: 18),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
+                              if (_info != null && _error == null) ...[
+                                const SizedBox(height: 6),
                                 Text(
-                                  "Didn't get a code? ",
-                                  style: TextStyle(
-                                    color: onSurface.withValues(alpha: 0.62),
+                                  _info!,
+                                  style: const TextStyle(
+                                    color: FTColors.income,
                                     fontSize: 12.5,
-                                  ),
-                                ),
-                                GestureDetector(
-                                  onTap: _resendEnabled && !_resending
-                                      ? _handleResend
-                                      : null,
-                                  child: Text(
-                                    _resending
-                                        ? 'Sending…'
-                                        : _resendEnabled
-                                            ? 'Resend code'
-                                            : 'Resend in ${_resendSeconds.toString().padLeft(2, '0')}s',
-                                    style: TextStyle(
-                                      color: _resendEnabled && !_resending
-                                          ? accent
-                                          : onSurface.withValues(alpha: 0.42),
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                    ),
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
                               ],
-                            ),
-                          ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        SizedBox(
+                          width: double.infinity,
+                          child: _buildVerifyButton(context),
+                        ),
+                        if (widget.onResend != null && !_isVerifiedPhase) ...[
+                          const SizedBox(height: 18),
+                          _buildResendRow(context),
                         ],
-                      ),
+                      ],
                     ),
                   ),
                 ),
@@ -981,82 +1170,76 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
   }
 }
 
-class _VerifyRingPainter extends CustomPainter {
+class _OtpLinesPainter extends CustomPainter {
+  final List<Offset> points;
   final double progress;
   final Color color;
 
-  const _VerifyRingPainter({required this.progress, required this.color});
+  const _OtpLinesPainter({
+    required this.points,
+    required this.progress,
+    required this.color,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final rect = (Offset.zero & size).deflate(2);
-    canvas.drawOval(
-      rect,
-      Paint()
-        ..color = color.withValues(alpha: 0.18)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4.0,
-    );
-    final startAngle = progress * 2 * math.pi;
-    canvas.drawArc(
-      rect,
-      startAngle,
-      math.pi * 0.95,
-      false,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4.0
-        ..strokeCap = StrokeCap.round,
-    );
+    if (points.length < 2 || progress <= 0) return;
+
+    final path = Path()..moveTo(points[0].dx, points[0].dy);
+    for (var i = 1; i < points.length; i++) {
+      path.lineTo(points[i].dx, points[i].dy);
+    }
+
+    final paint = Paint()
+      ..color = color.withValues(alpha: 0.78)
+      ..strokeWidth = 2.8
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    for (final metric in path.computeMetrics()) {
+      canvas.drawPath(
+        metric.extractPath(0, metric.length * progress.clamp(0.0, 1.0)),
+        paint,
+      );
+    }
   }
 
   @override
-  bool shouldRepaint(covariant _VerifyRingPainter old) =>
+  bool shouldRepaint(covariant _OtpLinesPainter old) =>
       old.progress != progress || old.color != color;
 }
 
 class _AnimatedCheckPainter extends CustomPainter {
   final double progress;
-  final Color color;
 
-  const _AnimatedCheckPainter({required this.progress, required this.color});
+  const _AnimatedCheckPainter({required this.progress});
 
   @override
   void paint(Canvas canvas, Size size) {
     if (progress <= 0) return;
-    final p1 = Offset(size.width * 0.22, size.height * 0.52);
-    final p2 = Offset(size.width * 0.42, size.height * 0.72);
-    final p3 = Offset(size.width * 0.78, size.height * 0.30);
 
-    final path = Path()..moveTo(p1.dx, p1.dy);
-    if (progress < 0.45) {
-      final t = progress / 0.45;
-      path.lineTo(
-        p1.dx + (p2.dx - p1.dx) * t,
-        p1.dy + (p2.dy - p1.dy) * t,
-      );
-    } else {
-      path.lineTo(p2.dx, p2.dy);
-      final t = ((progress - 0.45) / 0.55).clamp(0.0, 1.0);
-      path.lineTo(
-        p2.dx + (p3.dx - p2.dx) * t,
-        p2.dy + (p3.dy - p2.dy) * t,
+    final path = Path()
+      ..moveTo(size.width * 0.27, size.height * 0.52)
+      ..lineTo(size.width * 0.43, size.height * 0.67)
+      ..lineTo(size.width * 0.74, size.height * 0.35);
+
+    final paint = Paint()
+      ..color = Colors.white
+      ..strokeWidth = 5.5
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    for (final metric in path.computeMetrics()) {
+      canvas.drawPath(
+        metric.extractPath(0, metric.length * progress.clamp(0.0, 1.0)),
+        paint,
       );
     }
-
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4.0
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round,
-    );
   }
 
   @override
   bool shouldRepaint(covariant _AnimatedCheckPainter old) =>
-      old.progress != progress || old.color != color;
+      old.progress != progress;
 }
