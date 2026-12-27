@@ -4,15 +4,19 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 
-/// FinTrack bottom navigation bar: liquid glass dock + spotlight-only active indicator.
+/// FinTrack bottom navigation bar: liquid glass full-pill dock + spotlight indicator.
 ///
-/// Keeps the exact 4 tabs (Home, Transactions, Bills, Reports) plus the
-/// raised center `+` button with unchanged tap target and behavior.
+/// Keeps the exact 4 tabs (Home, Transactions, Bills, Reports), the raised
+/// center `+` button, and the full-pill silhouette (`BorderRadius.circular(34)`).
 ///
-/// Removes the rounded purple box/pill behind the active icon and keeps only
-/// the glowing top beam and downward spotlight cone, clipped strictly to the
-/// dock capsule's BorderRadius so outer tabs (Home/Reports) curve cleanly
-/// while the raised `+` FAB floats untouched outside the clip.
+/// Corner-clipping fix:
+/// - Adds a symmetrical horizontal `sideInset` (`22.0`) inside the dock so the
+///   outer tabs (Home & Reports) sit fully along the straight top edge instead
+///   of overlapping the semicircle corners.
+/// - Extends outer tab hit areas into the rounded ends so tapping the curved
+///   edges still switches to Home / Reports with zero dead space.
+/// - Sizes the glowing top beam cleanly inside the flat edge and fades the
+///   spotlight cone out before reaching the bottom corner curve.
 class GlassNavBar extends StatefulWidget {
   final int index;
   final ValueChanged<int> onChanged;
@@ -86,7 +90,12 @@ class _GlassNavBarState extends State<GlassNavBar>
     super.dispose();
   }
 
-  Widget _dockItem(BuildContext context, int tabIdx) {
+  Widget _dockItem(
+    BuildContext context,
+    int tabIdx, {
+    double extraLeft = 0,
+    double extraRight = 0,
+  }) {
     final active = tabIdx == widget.index;
     final theme = Theme.of(context);
     final accent = theme.colorScheme.primary;
@@ -105,29 +114,32 @@ class _GlassNavBarState extends State<GlassNavBar>
           }
           widget.onChanged(tabIdx);
         },
-        child: Center(
-          child: AnimatedBuilder(
-            animation: _pulse,
-            builder: (context, _) {
-              final pulseT = active
-                  ? Curves.easeOutCubic.transform(_pulse.value)
-                  : 0.0;
-              final scale = active ? 1.0 + (1.0 - pulseT) * 0.06 : 1.0;
-              return Transform.scale(
-                scale: scale,
-                child: Icon(
-                  active
-                      ? GlassNavBar._activeIcons[tabIdx]
-                      : GlassNavBar._icons[tabIdx],
-                  size: active ? 25 : 23,
-                  color: Color.lerp(
-                    foreground.withValues(alpha: 0.56),
-                    isDark ? Colors.white : accent,
-                    active ? 1.0 : 0.0,
+        child: Padding(
+          padding: EdgeInsets.only(left: extraLeft, right: extraRight),
+          child: Center(
+            child: AnimatedBuilder(
+              animation: _pulse,
+              builder: (context, _) {
+                final pulseT = active
+                    ? Curves.easeOutCubic.transform(_pulse.value)
+                    : 0.0;
+                final scale = active ? 1.0 + (1.0 - pulseT) * 0.06 : 1.0;
+                return Transform.scale(
+                  scale: scale,
+                  child: Icon(
+                    active
+                        ? GlassNavBar._activeIcons[tabIdx]
+                        : GlassNavBar._icons[tabIdx],
+                    size: active ? 25 : 23,
+                    color: Color.lerp(
+                      foreground.withValues(alpha: 0.56),
+                      isDark ? Colors.white : accent,
+                      active ? 1.0 : 0.0,
+                    ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -145,17 +157,18 @@ class _GlassNavBarState extends State<GlassNavBar>
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
         child: Center(
           heightFactor: 1,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
             child: LayoutBuilder(
               builder: (context, box) {
-                final slot = box.maxWidth / 5;
+                const sideInset = 22.0;
                 const fabSize = 60.0;
                 const dockHeight = 70.0;
                 final dockRadius = BorderRadius.circular(34);
+                final slot = (box.maxWidth - sideInset * 2) / 5;
 
                 return SizedBox(
                   height: 94,
@@ -222,13 +235,15 @@ class _GlassNavBarState extends State<GlassNavBar>
                                   ),
                                   child: Stack(
                                     children: [
-                                      // Spotlight-only active indicator (no purple box/pill).
+                                      // Spotlight-only active indicator aligned to inset slots.
                                       if (activeSlot != null)
                                         Positioned.fill(
                                           child: IgnorePointer(
                                             child: TweenAnimationBuilder<double>(
                                               tween: Tween<double>(
-                                                end: activeSlot * slot + slot / 2,
+                                                end: sideInset +
+                                                    activeSlot * slot +
+                                                    slot / 2,
                                               ),
                                               duration: const Duration(
                                                 milliseconds: 300,
@@ -247,14 +262,19 @@ class _GlassNavBarState extends State<GlassNavBar>
                                             ),
                                           ),
                                         ),
-                                      // Tab icons on top.
+                                      // Tab icons aligned with sideInset; outer tap targets extend to edges.
                                       Positioned.fill(
                                         child: Row(
                                           crossAxisAlignment:
                                               CrossAxisAlignment.stretch,
                                           children: [
-                                            Expanded(
-                                              child: _dockItem(context, 0),
+                                            SizedBox(
+                                              width: slot + sideInset,
+                                              child: _dockItem(
+                                                context,
+                                                0,
+                                                extraLeft: sideInset,
+                                              ),
                                             ),
                                             Expanded(
                                               child: _dockItem(context, 1),
@@ -265,8 +285,13 @@ class _GlassNavBarState extends State<GlassNavBar>
                                             Expanded(
                                               child: _dockItem(context, 2),
                                             ),
-                                            Expanded(
-                                              child: _dockItem(context, 3),
+                                            SizedBox(
+                                              width: slot + sideInset,
+                                              child: _dockItem(
+                                                context,
+                                                3,
+                                                extraRight: sideInset,
+                                              ),
                                             ),
                                           ],
                                         ),
@@ -368,8 +393,8 @@ class _SpotlightPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final glow = isDark ? Color.lerp(accent, Colors.white, 0.22)! : accent;
 
-    // Crisp glowing beam along the top edge directly over the active tab.
-    final notchWidth = slotWidth * 0.54;
+    // Sized to sit strictly along the flat top edge of outer pill tabs.
+    final notchWidth = (slotWidth * 0.44).clamp(18.0, 28.0);
     final notchRect = Rect.fromLTWH(
       centerX - notchWidth / 2,
       0,
@@ -381,9 +406,9 @@ class _SpotlightPainter extends CustomPainter {
       Paint()
         ..shader = LinearGradient(
           colors: [
-            glow.withValues(alpha: 0.15),
-            glow.withValues(alpha: 0.95),
-            glow.withValues(alpha: 0.15),
+            glow.withValues(alpha: 0.18),
+            glow.withValues(alpha: 0.96),
+            glow.withValues(alpha: 0.18),
           ],
           stops: const [0.0, 0.5, 1.0],
         ).createShader(notchRect),
@@ -397,12 +422,14 @@ class _SpotlightPainter extends CustomPainter {
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
     );
 
-    // Downward translucent trapezoid spotlight cone onto the active icon.
+    // Downward translucent spotlight cone that fades cleanly before the bottom curve.
+    final coneHeight = size.height * 0.92;
+    final coneBottomHalf = slotWidth * 0.38;
     final cone = Path()
       ..moveTo(centerX - notchWidth * 0.48, 3.5)
       ..lineTo(centerX + notchWidth * 0.48, 3.5)
-      ..lineTo(centerX + slotWidth * 0.52, size.height)
-      ..lineTo(centerX - slotWidth * 0.52, size.height)
+      ..lineTo(centerX + coneBottomHalf, coneHeight)
+      ..lineTo(centerX - coneBottomHalf, coneHeight)
       ..close();
 
     canvas.drawPath(
@@ -417,7 +444,7 @@ class _SpotlightPainter extends CustomPainter {
             Colors.transparent,
           ],
           stops: const [0.0, 0.58, 1.0],
-        ).createShader(Rect.fromLTWH(0, 0, size.width, size.height)),
+        ).createShader(Rect.fromLTWH(0, 0, size.width, coneHeight)),
     );
   }
 
