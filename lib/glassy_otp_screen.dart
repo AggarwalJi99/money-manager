@@ -12,7 +12,7 @@ import 'app_theme.dart';
 /// Features:
 /// - Real transparent numeric TextField over digit boxes so keyboard, paste,
 ///   and autofill always work reliably (including after returning from Gmail).
-/// - Breathing glow halo around the badge (pauses cleanly when backgrounded).
+/// - Breathing glow halo around the badge (AnimationBehavior.preserve).
 /// - Entrance fade + slide animation on open.
 /// - Focus-reactive active digit box glow + blinking vertical caret cursor.
 /// - Spring pop-in animation on every typed/pasted digit.
@@ -69,6 +69,8 @@ class GlassyOtpScreen extends StatefulWidget {
 class _GlassyOtpScreenState extends State<GlassyOtpScreen>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _entrance;
+  late final CurvedAnimation _enterFade;
+  late final Animation<Offset> _enterSlide;
   late final AnimationController _pulse;
   late final AnimationController _spin;
   late final AnimationController _shake;
@@ -110,24 +112,40 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
 
+    // AnimationBehavior.preserve keeps the OTP badge pulse, caret blink,
+    // verify spinner, and success checkmark running at their real durations
+    // even if Android reports disableAnimations (e.g. battery saver or 0x scale).
     _entrance = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 520),
+      animationBehavior: AnimationBehavior.preserve,
     )..forward();
+
+    _enterFade = CurvedAnimation(
+      parent: _entrance,
+      curve: Curves.easeOutCubic,
+    );
+    _enterSlide = Tween<Offset>(
+      begin: const Offset(0, 0.06),
+      end: Offset.zero,
+    ).animate(_enterFade);
 
     _pulse = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1600),
+      duration: const Duration(milliseconds: 1400),
+      animationBehavior: AnimationBehavior.preserve,
     )..repeat(reverse: true);
 
     _spin = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1100),
+      duration: const Duration(milliseconds: 950),
+      animationBehavior: AnimationBehavior.preserve,
     );
 
     _shake = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 420),
+      animationBehavior: AnimationBehavior.preserve,
     )..addStatusListener((status) {
         if (status == AnimationStatus.completed &&
             mounted &&
@@ -139,6 +157,7 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
     _check = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 700),
+      animationBehavior: AnimationBehavior.preserve,
     );
 
     // Rebuild immediately on focus changes so the active digit glow and
@@ -159,18 +178,18 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
-      if (!_pulse.isAnimating) _pulse.repeat(reverse: true);
-      if (_verifying && !_spin.isAnimating) _spin.repeat();
+      if (!_pulse.isAnimating && _phase != 'verified') {
+        _pulse.repeat(reverse: true);
+      }
+      if (_verifying && !_spin.isAnimating) {
+        _spin.repeat();
+      }
       _syncCountdownFromClock();
       if (_phase != 'verified' && !_verifying) {
         Future<void>.delayed(const Duration(milliseconds: 160), () {
           if (mounted && _phase != 'verified') _requestKeyboard();
         });
       }
-    } else if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden) {
-      _pulse.stop();
-      _spin.stop();
     }
   }
 
@@ -219,6 +238,7 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
     WidgetsBinding.instance.removeObserver(this);
     _focusNode.removeListener(_onFocusChanged);
     _resendTimer?.cancel();
+    _enterFade.dispose();
     _entrance.dispose();
     _pulse.dispose();
     _spin.dispose();
@@ -323,7 +343,7 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
     if (!mounted) return;
 
     if (ok) {
-      final remainingMs = 450 - spinTimer.elapsedMilliseconds;
+      final remainingMs = 600 - spinTimer.elapsedMilliseconds;
       if (remainingMs > 0) {
         await Future<void>.delayed(Duration(milliseconds: remainingMs));
         if (!mounted) return;
@@ -386,84 +406,87 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
             ? FTColors.expense
             : accent;
 
-    return AnimatedBuilder(
-      animation: Listenable.merge([_pulse, _spin, _check]),
-      builder: (context, _) {
-        final haloScale = verified
-            ? 1.0 + Curves.easeOut.transform(_check.value) * 0.45
-            : 1.0 + _pulse.value * 0.14;
-        final haloOpacity = verified
-            ? (1.0 - Curves.easeOut.transform(_check.value)) * 0.55
-            : 0.16 + _pulse.value * 0.18;
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: Listenable.merge([_pulse, _spin, _check]),
+        builder: (context, _) {
+          final haloScale = verified
+              ? 1.0 + Curves.easeOut.transform(_check.value) * 0.48
+              : 1.0 + _pulse.value * 0.18;
+          final haloOpacity = verified
+              ? (1.0 - Curves.easeOut.transform(_check.value)) * 0.60
+              : 0.22 + _pulse.value * 0.26;
 
-        return SizedBox(
-          width: 100,
-          height: 100,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              // Breathing / expanding glow ring
-              Transform.scale(
-                scale: haloScale,
-                child: Container(
-                  width: 76,
-                  height: 76,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: activeColor.withValues(
-                          alpha: (haloOpacity + 0.10).clamp(0.0, 0.85),
-                        ),
-                        blurRadius: 30,
-                        spreadRadius: 6,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              // Rotating sweep arc while verifying
-              if (_verifying)
-                CustomPaint(
-                  size: const Size(86, 86),
-                  painter: _VerifyRingPainter(
-                    progress: _spin.value,
-                    color: Color.lerp(accent, Colors.white, 0.20) ?? accent,
-                  ),
-                ),
-              // Core glass circle badge
-              Transform.scale(
-                scale: verified
-                    ? 0.88 +
-                        Curves.elasticOut.transform(_check.value.clamp(0.0, 1.0)) *
-                            0.12
-                    : 1.0,
-                child: GlassCircle(
-                  size: 68,
-                  glow: activeColor,
-                  child: verified
-                      ? CustomPaint(
-                          size: const Size(34, 34),
-                          painter: _AnimatedCheckPainter(
-                            progress: Curves.easeOutCubic.transform(
-                              ((_check.value - 0.15) / 0.85).clamp(0.0, 1.0),
-                            ),
-                            color: FTColors.income,
+          return SizedBox(
+            width: 104,
+            height: 104,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                // Breathing / expanding glow ring
+                Transform.scale(
+                  scale: haloScale,
+                  child: Container(
+                    width: 78,
+                    height: 78,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: activeColor.withValues(
+                            alpha: (haloOpacity + 0.10).clamp(0.0, 0.85),
                           ),
-                        )
-                      : Icon(
-                          showingError
-                              ? Icons.priority_high_rounded
-                              : Icons.mark_email_read_rounded,
-                          color: activeColor,
-                          size: 30,
+                          blurRadius: 32,
+                          spreadRadius: 7,
                         ),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-            ],
-          ),
-        );
-      },
+                // Rotating sweep arc with subtle track while verifying
+                if (_verifying)
+                  CustomPaint(
+                    size: const Size(88, 88),
+                    painter: _VerifyRingPainter(
+                      progress: _spin.value,
+                      color: Color.lerp(accent, Colors.white, 0.25) ?? accent,
+                    ),
+                  ),
+                // Core glass circle badge
+                Transform.scale(
+                  scale: verified
+                      ? 0.86 +
+                          Curves.elasticOut
+                                  .transform(_check.value.clamp(0.0, 1.0)) *
+                              0.14
+                      : 1.0,
+                  child: GlassCircle(
+                    size: 68,
+                    glow: activeColor,
+                    child: verified
+                        ? CustomPaint(
+                            size: const Size(34, 34),
+                            painter: _AnimatedCheckPainter(
+                              progress: Curves.easeOutCubic.transform(
+                                ((_check.value - 0.12) / 0.88).clamp(0.0, 1.0),
+                              ),
+                              color: FTColors.income,
+                            ),
+                          )
+                        : Icon(
+                            showingError
+                                ? Icons.priority_high_rounded
+                                : Icons.mark_email_read_rounded,
+                            color: activeColor,
+                            size: 30,
+                          ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 
@@ -750,15 +773,6 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
     final onSurface = Theme.of(context).colorScheme.onSurface;
     final verified = _phase == 'verified';
 
-    final enterFade = CurvedAnimation(
-      parent: _entrance,
-      curve: Curves.easeOutCubic,
-    );
-    final enterSlide = Tween<Offset>(
-      begin: const Offset(0, 0.06),
-      end: Offset.zero,
-    ).animate(enterFade);
-
     return AuroraScaffold(
       appBar: AppBar(
         leading: IconButton(
@@ -778,9 +792,9 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
               child: FadeTransition(
-                opacity: enterFade,
+                opacity: _enterFade,
                 child: SlideTransition(
-                  position: enterSlide,
+                  position: _enterSlide,
                   child: AnimatedBuilder(
                     animation: _shake,
                     builder: (context, child) {
@@ -793,6 +807,7 @@ class _GlassyOtpScreenState extends State<GlassyOtpScreen>
                       );
                     },
                     child: GlassCard(
+                      blur: false,
                       padding: const EdgeInsets.all(24),
                       borderRadius: BorderRadius.circular(26),
                       child: Column(
@@ -974,17 +989,24 @@ class _VerifyRingPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
+    final rect = (Offset.zero & size).deflate(2);
+    canvas.drawOval(
+      rect,
+      Paint()
+        ..color = color.withValues(alpha: 0.18)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4.0,
+    );
     final startAngle = progress * 2 * math.pi;
     canvas.drawArc(
-      rect.deflate(2),
+      rect,
       startAngle,
-      math.pi * 0.9,
+      math.pi * 0.95,
       false,
       Paint()
         ..color = color
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.6
+        ..strokeWidth = 4.0
         ..strokeCap = StrokeCap.round,
     );
   }
@@ -1028,7 +1050,7 @@ class _AnimatedCheckPainter extends CustomPainter {
       Paint()
         ..color = color
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.6
+        ..strokeWidth = 4.0
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
