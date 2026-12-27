@@ -161,7 +161,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
             'id': userId,
             if (_nameController.text.trim().isNotEmpty)
               'full_name': _nameController.text.trim(),
-            'currency': _selectedCurrency,
+            'currency': 'INR',
             'profile_completed': true,
             'updated_at': DateTime.now().toIso8601String(),
           });
@@ -201,7 +201,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
       final updates = <String, dynamic>{
         'id': userId,
         'full_name': _nameController.text.trim(),
-        'currency': _selectedCurrency,
+        'currency': 'INR',
         'profile_completed': true,
         'updated_at': DateTime.now().toIso8601String(),
       };
@@ -331,6 +331,52 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
     );
   }
 
+  Widget _lockedCurrencyRow(String label, Color onSurface, Color accent) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: onSurface.withValues(alpha: 0.45),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: accent.withValues(alpha: 0.30),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.lock_outline_rounded,
+                size: 11,
+                color: accent.withValues(alpha: 0.85),
+              ),
+              const SizedBox(width: 4),
+              Text(
+                'Coming soon',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                  color: accent.withValues(alpha: 0.90),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -452,13 +498,56 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                       DropdownButtonFormField<String>(
                         key: ValueKey(_selectedCurrency),
                         initialValue: _selectedCurrency,
-                        items: const [
-                          DropdownMenuItem(value: 'INR', child: Text('₹ Indian Rupee')),
-                          DropdownMenuItem(value: 'USD', child: Text('USD US Dollar')),
-                          DropdownMenuItem(value: 'EUR', child: Text('EUR Euro')),
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          helperText:
+                              'Other currencies are coming soon. Only INR (₹) is unlocked.',
+                          helperMaxLines: 2,
+                        ),
+                        selectedItemBuilder: (context) => const [
+                          Text('₹ Indian Rupee', overflow: TextOverflow.ellipsis),
+                          Text(r'$ US Dollar', overflow: TextOverflow.ellipsis),
+                          Text('€ Euro', overflow: TextOverflow.ellipsis),
+                          Text('£ British Pound', overflow: TextOverflow.ellipsis),
                         ],
-                        onChanged: (value) =>
-                            setState(() => _selectedCurrency = value ?? 'INR'),
+                        items: [
+                          const DropdownMenuItem(
+                            value: 'INR',
+                            child: Text('₹ Indian Rupee'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'USD',
+                            enabled: false,
+                            child: _lockedCurrencyRow(
+                              r'$ US Dollar',
+                              onSurface,
+                              accent,
+                            ),
+                          ),
+                          DropdownMenuItem(
+                            value: 'EUR',
+                            enabled: false,
+                            child: _lockedCurrencyRow(
+                              '€ Euro',
+                              onSurface,
+                              accent,
+                            ),
+                          ),
+                          DropdownMenuItem(
+                            value: 'GBP',
+                            enabled: false,
+                            child: _lockedCurrencyRow(
+                              '£ British Pound',
+                              onSurface,
+                              accent,
+                            ),
+                          ),
+                        ],
+                        onChanged: (value) {
+                          if (value == 'INR') {
+                            setState(() => _selectedCurrency = 'INR');
+                          }
+                        },
                       ),
                       const SizedBox(height: 18),
                       const Text(

@@ -1607,16 +1607,21 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Timer? _searchDebounce;
 
+  int _statsRevision = 0;
   int _statsStamp = -1;
   final Map<DateTime, double> _incomeByMonth = {};
   final Map<DateTime, double> _expensesByMonth = {};
 
+  void _invalidateStats() {
+    _statsRevision++;
+  }
+
   (double, double) _statsFor(DateTime month) {
     final m = DateTime(month.year, month.month);
-    if (_statsStamp != transactions.length) {
+    if (_statsStamp != _statsRevision) {
       _incomeByMonth.clear();
       _expensesByMonth.clear();
-      _statsStamp = transactions.length;
+      _statsStamp = _statsRevision;
     }
     if (!_incomeByMonth.containsKey(m)) {
       var inc = 0.0;
@@ -1728,6 +1733,7 @@ class _HomeScreenState extends State<HomeScreen> {
         transactions
           ..clear()
           ..addAll(loadedTransactions);
+        _invalidateStats();
       });
     }
   }
@@ -1805,6 +1811,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (transaction != null && mounted) {
       setState(() {
         transactions.insert(0, transaction);
+        _invalidateStats();
       });
       await saveTransactions();
       unawaited(
@@ -1815,6 +1822,89 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
     }
+  }
+
+  Future<void> editTransaction(Transaction transaction) async {
+    final updated = await Navigator.push<Transaction>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => AddTransactionScreen(
+          expenseCategories: allExpenseCategories,
+          existingTransaction: transaction,
+        ),
+      ),
+    );
+
+    if (updated == null || !mounted) return;
+    final idx = transactions.indexWhere(
+      (t) => t.clientId == transaction.clientId,
+    );
+    if (idx == -1) return;
+
+    setState(() {
+      transactions[idx] = updated;
+      _invalidateStats();
+    });
+    await saveTransactions();
+    unawaited(
+      SyncService.instance.upsertRecord(
+        table: 'transactions',
+        clientId: updated.clientId,
+        payload: _transactionToSyncMap(updated),
+      ),
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Transaction updated')),
+    );
+  }
+
+  Future<void> deleteTransaction(Transaction transaction) async {
+    final amountLabel =
+        '${transaction.isIncome ? '+' : '-'}${inr(transaction.amount)}';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Transaction?'),
+        content: Text('Delete ${transaction.category} ($amountLabel)?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: FTColors.expense,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || ok != true) return;
+    final idx = transactions.indexWhere(
+      (t) => t.clientId == transaction.clientId,
+    );
+    if (idx == -1) return;
+
+    final removed = transactions[idx];
+    setState(() {
+      transactions.removeAt(idx);
+      _invalidateStats();
+    });
+    await saveTransactions();
+    unawaited(
+      SyncService.instance.deleteRecord(
+        table: 'transactions',
+        clientId: removed.clientId,
+      ),
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Transaction deleted')),
+    );
   }
 
   Future<void> addInvoice() async {
@@ -2029,118 +2119,181 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _transactionRow(Transaction transaction) {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(16),
       decoration: glassRowDecoration(context, 16),
-      child: Row(
-        children: [
-          transactionTile(transaction),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => editTransaction(transaction),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 4, 14),
+            child: Row(
               children: [
-                Text(
-                  transaction.category,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                Text(
-                  transaction.note.isEmpty
-                      ? shortDate(transaction.date)
-                      : '${shortDate(transaction.date)} • ${transaction.note}',
-                  style: TextStyle(color: mutedOf(context, 0.55), fontSize: 12),
-                ),
-                if (transaction.receiptData != null)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      onPressed: () {
-                        showDialog<void>(
-                          context: context,
-                          builder: (context) {
-                            return AlertDialog(
-                              title: const Text('Receipt'),
-                              content: FutureBuilder<Uint8List>(
-                                future: Future.value(
-                                  base64Decode(transaction.receiptData!),
-                                ),
-                                builder: (context, snapshot) {
-                                  if (snapshot.connectionState ==
-                                      ConnectionState.waiting) {
-                                    return const SizedBox(
-                                      height: 200,
-                                      child: Center(
-                                        child: CircularProgressIndicator(),
+                transactionTile(transaction),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        transaction.category,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      Text(
+                        transaction.note.isEmpty
+                            ? shortDate(transaction.date)
+                            : '${shortDate(transaction.date)} • ${transaction.note}',
+                        style: TextStyle(
+                          color: mutedOf(context, 0.55),
+                          fontSize: 12,
+                        ),
+                      ),
+                      if (transaction.receiptData != null &&
+                          transaction.receiptData!.isNotEmpty)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: () {
+                              showDialog<void>(
+                                context: context,
+                                builder: (context) {
+                                  return AlertDialog(
+                                    title: const Text('Receipt'),
+                                    content: FutureBuilder<Uint8List>(
+                                      future: Future.value(
+                                        base64Decode(transaction.receiptData!),
                                       ),
-                                    );
-                                  }
-                                  if (!snapshot.hasData) {
-                                    return const Text(
-                                      'Unable to load receipt.',
-                                    );
-                                  }
-                                  return Image.memory(
-                                    snapshot.data!,
-                                    fit: BoxFit.contain,
-                                    errorBuilder:
-                                        (context, error, stackTrace) =>
-                                            const Text(
-                                              'Unable to display receipt.',
+                                      builder: (context, snapshot) {
+                                        if (snapshot.connectionState ==
+                                            ConnectionState.waiting) {
+                                          return const SizedBox(
+                                            height: 200,
+                                            child: Center(
+                                              child:
+                                                  CircularProgressIndicator(),
                                             ),
+                                          );
+                                        }
+                                        if (!snapshot.hasData) {
+                                          return const Text(
+                                            'Unable to load receipt.',
+                                          );
+                                        }
+                                        return Image.memory(
+                                          snapshot.data!,
+                                          fit: BoxFit.contain,
+                                          errorBuilder:
+                                              (context, error, stackTrace) =>
+                                                  const Text(
+                                                    'Unable to display receipt.',
+                                                  ),
+                                        );
+                                      },
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () => Navigator.pop(context),
+                                        child: const Text('Close'),
+                                      ),
+                                    ],
                                   );
                                 },
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(context),
-                                  child: const Text('Close'),
-                                ),
-                              ],
-                            );
-                          },
-                        );
-                      },
-                      style: TextButton.styleFrom(
-                        padding: EdgeInsets.zero,
-                        minimumSize: const Size(0, 32),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        foregroundColor: Theme.of(context).colorScheme.primary,
+                              );
+                            },
+                            style: TextButton.styleFrom(
+                              padding: EdgeInsets.zero,
+                              minimumSize: const Size(0, 32),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              foregroundColor: Theme.of(
+                                context,
+                              ).colorScheme.primary,
+                            ),
+                            icon: const Icon(Icons.receipt_long, size: 16),
+                            label: const Text(
+                              'Receipt',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 108),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      FittedAmountText(
+                        '${transaction.isIncome ? '+' : '-'}${inr(transaction.amount)}',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: transaction.isIncome
+                              ? FTColors.income
+                              : FTColors.expense,
+                        ),
+                        alignment: Alignment.centerRight,
                       ),
-                      icon: const Icon(Icons.receipt_long, size: 16),
-                      label: const Text(
-                        'Receipt',
-                        style: TextStyle(fontSize: 12),
+                      if (transaction.date.hour != 0 ||
+                          transaction.date.minute != 0)
+                        Text(
+                          timeLabel(transaction.date),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: mutedOf(context, 0.4),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                PopupMenuButton<String>(
+                  padding: EdgeInsets.zero,
+                  tooltip: 'Transaction actions',
+                  icon: Icon(
+                    Icons.more_vert_rounded,
+                    color: mutedOf(context, 0.7),
+                  ),
+                  onSelected: (action) {
+                    if (action == 'edit') {
+                      editTransaction(transaction);
+                    } else if (action == 'delete') {
+                      deleteTransaction(transaction);
+                    }
+                  },
+                  itemBuilder: (ctx) => [
+                    PopupMenuItem(
+                      value: 'edit',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: _invoiceActionIcon(ctx, Icons.edit_outlined),
+                        title: const Text('Edit'),
                       ),
                     ),
-                  ),
+                    PopupMenuItem(
+                      value: 'delete',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: _invoiceActionIcon(
+                          ctx,
+                          Icons.delete_outline,
+                          destructive: true,
+                        ),
+                        title: const Text('Delete'),
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              FittedAmountText(
-                '${transaction.isIncome ? '+' : '-'}${inr(transaction.amount)}',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                  color: transaction.isIncome
-                      ? FTColors.income
-                      : FTColors.expense,
-                ),
-                alignment: Alignment.centerRight,
-              ),
-              if (transaction.date.hour != 0 || transaction.date.minute != 0)
-                Text(
-                  timeLabel(transaction.date),
-                  style: TextStyle(fontSize: 11, color: mutedOf(context, 0.4)),
-                ),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -4805,8 +4958,13 @@ class _AddBillScreenState extends State<AddBillScreen> {
 
 class AddTransactionScreen extends StatefulWidget {
   final List<String> expenseCategories;
+  final Transaction? existingTransaction;
 
-  const AddTransactionScreen({super.key, required this.expenseCategories});
+  const AddTransactionScreen({
+    super.key,
+    required this.expenseCategories,
+    this.existingTransaction,
+  });
 
   @override
   State<AddTransactionScreen> createState() => _AddTransactionScreenState();
@@ -4823,12 +4981,28 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   String? _receiptData;
   DateTime _transactionDate = DateTime.now();
 
+  bool get _isEditing => widget.existingTransaction != null;
+
   @override
   void initState() {
     super.initState();
-    category = widget.expenseCategories.isNotEmpty
-        ? widget.expenseCategories.first
-        : 'Food';
+    final existing = widget.existingTransaction;
+    if (existing != null) {
+      isIncome = existing.isIncome;
+      category = existing.category;
+      amountController.text =
+          existing.amount == existing.amount.roundToDouble()
+          ? existing.amount.toStringAsFixed(0)
+          : existing.amount.toStringAsFixed(2);
+      noteController.text = existing.note;
+      _receiptPath = existing.receiptPath;
+      _receiptData = existing.receiptData;
+      _transactionDate = existing.date;
+    } else {
+      category = widget.expenseCategories.isNotEmpty
+          ? widget.expenseCategories.first
+          : 'Food';
+    }
   }
 
   @override
@@ -4880,6 +5054,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     Navigator.pop(
       context,
       Transaction(
+        clientId: widget.existingTransaction?.clientId,
         isIncome: isIncome,
         amount: amount,
         category: selectedCategory,
@@ -4893,17 +5068,29 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final categories = isIncome
+    final baseCategories = isIncome
         ? _incomeCategories
         : (widget.expenseCategories.isNotEmpty
               ? widget.expenseCategories
               : const ['Food']);
+    final existing = widget.existingTransaction;
+    final categories =
+        (existing != null &&
+            existing.isIncome == isIncome &&
+            !baseCategories.contains(existing.category))
+        ? [...baseCategories, existing.category]
+        : baseCategories;
     final safeCategory = categories.contains(category)
         ? category
         : categories.first;
+    final hasReceipt =
+        (_receiptPath != null && _receiptPath!.isNotEmpty) ||
+        (_receiptData != null && _receiptData!.isNotEmpty);
 
     return AuroraScaffold(
-      appBar: AppBar(title: const Text('Add Transaction')),
+      appBar: AppBar(
+        title: Text(_isEditing ? 'Edit Transaction' : 'Add Transaction'),
+      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -5012,24 +5199,42 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 10),
-            Row(
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 ElevatedButton.icon(
                   onPressed: _pickReceipt,
                   icon: const Icon(Icons.receipt_long),
-                  label: const Text('Attach Receipt'),
+                  label: Text(hasReceipt ? 'Replace Receipt' : 'Attach Receipt'),
                 ),
-                if (_receiptPath != null) ...[
-                  const SizedBox(width: 10),
-                  const Icon(
-                    Icons.check_circle,
-                    color: FTColors.income,
-                    size: 20,
+                if (hasReceipt) ...[
+                  const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.check_circle,
+                        color: FTColors.income,
+                        size: 20,
+                      ),
+                      SizedBox(width: 4),
+                      Text(
+                        'Attached',
+                        style: TextStyle(color: FTColors.income),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 4),
-                  const Text(
-                    'Attached',
-                    style: TextStyle(color: FTColors.income),
+                  TextButton(
+                    onPressed: () => setState(() {
+                      _receiptPath = null;
+                      _receiptData = null;
+                    }),
+                    style: TextButton.styleFrom(
+                      foregroundColor: FTColors.expense,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    child: const Text('Remove'),
                   ),
                 ],
               ],
@@ -5040,9 +5245,9 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
               height: 52,
               child: FilledButton(
                 onPressed: () => _saveTransaction(safeCategory),
-                child: const Text(
-                  'Save Transaction',
-                  style: TextStyle(fontSize: 16),
+                child: Text(
+                  _isEditing ? 'Save Changes' : 'Save Transaction',
+                  style: const TextStyle(fontSize: 16),
                 ),
               ),
             ),
